@@ -34,6 +34,7 @@ from ats.relevant_resume_text import build_relevant_resume_text
 from resume_parser.file_hash import calculate_file_hash
 from ats.hybrid_matcher import calculate_hybrid_match_score
 from ats.skill_normalizer import normalize_skills
+from ats.skill_taxonomy import categorize_skills
 
 st.set_page_config(
     page_title="AI Resume Intelligence System",
@@ -279,6 +280,10 @@ if active_resume_id is not None:
             active_skills
         )
 
+        resume_skill_categories = categorize_skills(
+            active_skills
+        )
+
         active_education = extract_education(
             active_cleaned_text
         )
@@ -515,6 +520,10 @@ if active_resume_id is not None:
                         )
                     )
 
+                    required_skills = extract_jd_skills(job_description)
+                    required_skills = normalize_skills(required_skills)
+                    jd_skill_categories = categorize_skills(required_skills)
+
                     if existing_analysis:
 
                         st.info(
@@ -564,11 +573,7 @@ if active_resume_id is not None:
                             else []
                         )
                     else:
-                        required_skills = extract_jd_skills(job_description)
-
-                        required_skills = normalize_skills(
-                            required_skills
-                        )
+                        
 
                         st.subheader("Detected Job Description Skills")
 
@@ -640,9 +645,22 @@ if active_resume_id is not None:
                             active_skills,
                             required_skills
                         )
-                        semantic_similarity = calculate_semantic_similarity(
+
+                        relevant_resume_text = build_relevant_resume_text(
                             active_resume_text,
+                            active_skills,
+                            active_education,
+                            active_experience
+                        )
+
+                        semantic_similarity = calculate_semantic_similarity(
+                            relevant_resume_text,
                             job_description
+                        )
+
+                        hybrid_score = calculate_hybrid_match_score(
+                            score,
+                            semantic_similarity
                         )
 
                         save_ats_analysis(
@@ -656,6 +674,28 @@ if active_resume_id is not None:
                         st.success(
                             "New ATS analysis saved to database."
                         )
+                    
+                    st.subheader("Resume Skill Categories")
+
+                    if resume_skill_categories:
+                        for category, skills in resume_skill_categories.items():
+                            st.write(
+                                f"**{category.title()}**: "
+                                f"{', '.join(skill.title() for skill in skills)}"
+                            )
+                    else:
+                        st.info("No skill categories identified in the resume.")
+
+                    st.subheader("Job Description Skill Categories")
+
+                    if jd_skill_categories:
+                        for category, skills in jd_skill_categories.items():
+                            st.write(
+                                f"**{category.title()}**: "
+                                f"{', '.join(skill.title() for skill in skills)}"
+                            )
+                    else:
+                        st.info("No skill categories identified in the job description.")
 
                     st.subheader(
                         "ATS Analysis"
@@ -748,7 +788,7 @@ if active_resume_id is not None:
                     with matched_col:
 
                         st.subheader(
-                            "Matched Skills"
+                            "Matched Skills"    
                         )
 
                         if matched_skills:
