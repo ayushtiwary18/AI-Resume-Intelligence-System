@@ -89,7 +89,20 @@ if uploaded_file:
             f.write(file_bytes)
 
     # Extract resume text before database insertion
-    resume_text = extract_text(file_path)
+    try:
+        resume_text = extract_text(file_path)
+
+    except Exception as error:
+
+        st.error(
+            f"Unable to process this PDF: {error}"
+        )
+
+        # Remove temporary file if this is a new upload
+        if is_new_resume and os.path.exists(file_path):
+            os.remove(file_path)
+
+        st.stop()
 
     # Validate extracted text
     if not resume_text or not resume_text.strip():

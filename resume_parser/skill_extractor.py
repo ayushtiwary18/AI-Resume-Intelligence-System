@@ -1,3 +1,6 @@
+﻿import re
+
+
 SKILLS = [
     "python",
     "java",
@@ -12,7 +15,7 @@ SKILLS = [
     "javascript",
     "django",
     "react.js",
-    "veu.js",
+    "vue.js",
     "machine learning",
     "deep learning",
     "data science",
@@ -36,13 +39,21 @@ SKILLS = [
 
 def extract_skills(text):
 
-    found_skills = []
+    if not text:
+        return []
 
     text = text.lower()
+    found_skills = []
 
     for skill in SKILLS:
 
-        if skill.lower() in text:
+        pattern = (
+            r"(?<![a-z0-9_])"
+            + re.escape(skill)
+            + r"(?![a-z0-9_])"
+        )
+
+        if re.search(pattern, text):
             found_skills.append(skill)
 
     return found_skills
