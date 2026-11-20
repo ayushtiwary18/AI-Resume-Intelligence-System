@@ -65,6 +65,8 @@ if uploaded_file:
     # Check for duplicate resume
     existing_resume = get_resume_by_hash(file_hash)
 
+    is_new_resume = existing_resume is None
+
     if existing_resume:
 
         st.info("This resume already exists in the system.")
@@ -72,9 +74,8 @@ if uploaded_file:
         resume_id = existing_resume["resume_id"]
         file_path = existing_resume["file_path"]
 
-        # Make existing resume active
-        st.session_state.active_resume_id = resume_id
     else:
+
         # Create unique filename
         unique_filename = f"{uuid.uuid4()}.pdf"
 
@@ -83,62 +84,80 @@ if uploaded_file:
             unique_filename
         )
 
-        # Save PDF
+        # Save PDF temporarily
         with open(file_path, "wb") as f:
             f.write(file_bytes)
 
-        # Save resume metadata
-        resume_id = save_resume(
-            uploaded_file.name,
-            unique_filename,
-            file_path,
-            file_hash
-        )
-
-        # Make newly uploaded resume active
-        st.session_state.active_resume_id = resume_id
-
-        st.success(
-            "New resume uploaded and saved successfully!"
-        )
-
+    # Extract resume text before database insertion
     resume_text = extract_text(file_path)
 
-    cleaned_text = clean_text(resume_text)
+    # Validate extracted text
+    if not resume_text or not resume_text.strip():
 
-    email = extract_email(resume_text)
-    phone = extract_phone(resume_text)
-    name = extract_name(resume_text)
-
-    skills = extract_skills(cleaned_text)
-    education = extract_education(cleaned_text)
-    experience = extract_experience(cleaned_text)
-
-    # Check whether extracted data already exists
-    existing_extracted_data = (
-        get_extracted_data_by_resume_id(resume_id)
-    )
-
-    if not existing_extracted_data:
-
-        save_extracted_data(
-            resume_id,
-            name,
-            email,
-            phone,
-            skills,
-            education,
-            experience
+        st.error(
+            "No readable text found in this PDF. "
+            "Please upload a text-based resume."
         )
 
-        st.success(
-            "Extracted data saved to database."
-        )
+        # Remove temporary file if this is a new upload
+        if is_new_resume and os.path.exists(file_path):
+            os.remove(file_path)
+
     else:
 
-        st.info(
-            "Extracted data already exists."
+        # Save metadata only after successful validation
+        if is_new_resume:
+
+            resume_id = save_resume(
+                uploaded_file.name,
+                unique_filename,
+                file_path,
+                file_hash
+            )
+
+            st.success(
+                "New resume uploaded and saved successfully!"
+            )
+
+        # Make valid resume active
+        st.session_state.active_resume_id = resume_id
+
+        cleaned_text = clean_text(resume_text)
+
+        email = extract_email(resume_text)
+        phone = extract_phone(resume_text)
+        name = extract_name(resume_text)
+
+        skills = extract_skills(cleaned_text)
+        education = extract_education(cleaned_text)
+        experience = extract_experience(cleaned_text)
+
+        # Check whether extracted data already exists
+        existing_extracted_data = (
+            get_extracted_data_by_resume_id(resume_id)
         )
+
+        if not existing_extracted_data:
+
+            save_extracted_data(
+                resume_id,
+                name,
+                email,
+                phone,
+                skills,
+                education,
+                experience
+            )
+
+            st.success(
+                "Extracted data saved to database."
+            )
+
+        else:
+
+            st.info(
+                "Extracted data already exists."
+            )
 
 st.subheader("Select Resume")
 

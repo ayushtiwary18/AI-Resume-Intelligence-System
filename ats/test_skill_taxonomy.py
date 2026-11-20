@@ -1,38 +1,72 @@
-from ats.skill_taxonomy import (
-    get_skill_category,
-    categorize_skills
+
+import pytest
+
+from ats.skill_taxonomy import get_skill_category, categorize_skills
+
+
+@pytest.mark.parametrize(
+    "skill, expected_category",
+    [
+        ("machine learning", "machine learning"),
+        ("scikit-learn", "machine learning"),
+        ("tensorflow", "deep learning"),
+        ("pytorch", "deep learning"),
+        ("pandas", "data analysis"),
+        ("numpy", "data analysis"),
+        ("matplotlib", "data visualization"),
+        ("seaborn", "data visualization"),
+        ("power bi", "data visualization"),
+        ("sql", "database"),
+        ("mysql", "database"),
+        ("postgresql", "database"),
+        ("mongodb", "database"),
+        ("python", "programming"),
+        ("java", "programming"),
+        ("javascript", "programming"),
+        ("streamlit", "application development"),
+        ("flask", "application development"),
+        ("django", "application development"),
+        ("natural language processing", "nlp"),
+        ("computer vision", "computer vision"),
+    ],
 )
+def test_get_skill_category(skill, expected_category):
+    assert get_skill_category(skill) == expected_category
 
 
-skills = [
-    "python",
-    "machine learning",
-    "scikit-learn",
-    "pandas",
-    "numpy",
-    "sql",
-    "tensorflow",
-    "streamlit"
-]
+def test_skill_category_is_case_insensitive():
+    assert get_skill_category("PYTHON") == "programming"
 
 
-print("Individual categories:")
+def test_skill_category_strips_whitespace():
+    assert get_skill_category("  pandas  ") == "data analysis"
 
-for skill in skills:
 
-    print(
-        f"{skill} -> "
-        f"{get_skill_category(skill)}"
+def test_unknown_skill_returns_other():
+    assert get_skill_category("unknown-tool") == "other"
+
+
+def test_categorize_skills_groups_skills_correctly():
+    result = categorize_skills(
+        ["python", "machine learning", "scikit-learn", "pandas", "tensorflow"]
     )
 
+    assert result == {
+        "programming": ["python"],
+        "machine learning": ["machine learning", "scikit-learn"],
+        "data analysis": ["pandas"],
+        "deep learning": ["tensorflow"],
+    }
 
-print("\nGrouped categories:")
 
-result = categorize_skills(skills)
+def test_categorize_skills_keeps_unknown_skills():
+    result = categorize_skills(["python", "unknown-tool"])
 
-for category, category_skills in result.items():
+    assert result == {
+        "programming": ["python"],
+        "other": ["unknown-tool"],
+    }
 
-    print(
-        f"{category}: "
-        f"{category_skills}"
-    )
+
+def test_categorize_empty_list():
+    assert categorize_skills([]) == {}

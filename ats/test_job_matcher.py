@@ -1,12 +1,31 @@
+
 from ats.job_matcher import extract_required_skills
 
 
-job_description = """
-We are looking for a Data Scientist with strong Python,
-SQL, Pandas, Machine Learning and TensorFlow skills.
-Experience with Power BI is also preferred.
-"""
+def test_extracts_skills_present_in_job_description():
+    job_description = """
+    We need a Data Scientist with Python, SQL, Pandas,
+    Machine Learning and TensorFlow skills.
+    """
 
-required_skills = extract_required_skills(job_description)
+    skills = extract_required_skills(job_description)
+    normalized_skills = {skill.lower() for skill in skills}
 
-print("Required Skills:", required_skills)
+    assert "python" in normalized_skills
+    assert "sql" in normalized_skills
+    assert "pandas" in normalized_skills
+
+
+def test_does_not_return_skills_absent_from_description():
+    job_description = "We need someone with Python and SQL experience."
+
+    skills = extract_required_skills(job_description)
+    normalized_skills = {skill.lower() for skill in skills}
+
+    assert "python" in normalized_skills
+    assert "sql" in normalized_skills
+    assert "tensorflow" not in normalized_skills
+
+
+def test_empty_description_returns_empty_list():
+    assert extract_required_skills("") == []

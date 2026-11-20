@@ -1,23 +1,39 @@
+
 from ats.semantic_matcher import calculate_semantic_similarity
 
 
-resume_text = """
-Python developer with experience in machine learning,
-data analysis, pandas, SQL and TensorFlow.
-Worked on data science projects and predictive models.
-"""
+def test_similar_text_returns_positive_similarity():
+    resume_text = (
+        "Python developer with machine learning and SQL experience."
+    )
+    job_description = (
+        "Seeking a Python developer with machine learning and SQL skills."
+    )
+
+    score = calculate_semantic_similarity(resume_text, job_description)
+
+    assert score > 0
+    assert score <= 100
 
 
-job_description = """
-We are looking for a Data Scientist with strong Python,
-machine learning, SQL and data analysis skills.
-Experience with Pandas and TensorFlow is preferred.
-"""
+def test_empty_text_returns_zero():
+    assert calculate_semantic_similarity("", "Python developer") == 0.0
+    assert calculate_semantic_similarity("Python developer", "") == 0.0
 
 
-score = calculate_semantic_similarity(
-    resume_text,
-    job_description
-)
+def test_whitespace_only_text_returns_zero():
+    assert calculate_semantic_similarity("   ", "Python developer") == 0.0
+    assert calculate_semantic_similarity("Python developer", "   ") == 0.0
 
-print("Semantic Similarity:", score, "%")
+
+def test_unrelated_text_has_lower_similarity():
+    related_score = calculate_semantic_similarity(
+        "Python machine learning data science",
+        "Python machine learning data science"
+    )
+    unrelated_score = calculate_semantic_similarity(
+        "Python machine learning data science",
+        "gardening flowers soil plants"
+    )
+
+    assert related_score > unrelated_score

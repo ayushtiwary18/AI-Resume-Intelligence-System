@@ -1,30 +1,51 @@
-from ats.skill_normalizer import (
-    normalize_skill,
-    normalize_skills
+
+import pytest
+
+from ats.skill_normalizer import normalize_skill, normalize_skills
+
+
+@pytest.mark.parametrize(
+    "skill, expected",
+    [
+        ("ML", "machine learning"),
+        ("machine-learning", "machine learning"),
+        ("machinelearning", "machine learning"),
+        ("NLP", "natural language processing"),
+        ("Scikit Learn", "scikit-learn"),
+        ("sklearn", "scikit-learn"),
+        ("Postgres", "postgresql"),
+        ("PowerBI", "power bi"),
+        ("TF", "tensorflow"),
+        ("JS", "javascript"),
+        ("ReactJS", "react"),
+        ("Python", "python"),
+    ],
 )
+def test_normalize_skill_aliases(skill, expected):
+    assert normalize_skill(skill) == expected
 
 
-test_skills = [
-    "Python",
-    "ML",
-    "NLP",
-    "Scikit Learn",
-    "Postgres",
-    "PowerBI",
-    "TensorFlow"
-]
+def test_normalize_skill_removes_surrounding_whitespace():
+    assert normalize_skill("  Python  ") == "python"
 
 
-print("Individual tests:")
+def test_normalize_skills_removes_duplicates():
+    result = normalize_skills(["Python", "python", "PYTHON", "ML", "ml"])
 
-for skill in test_skills:
-    print(
-        f"{skill} -> {normalize_skill(skill)}"
-    )
+    assert result == ["machine learning", "python"]
 
 
-print("\nNormalized skill list:")
+def test_normalize_skills_returns_sorted_list():
+    result = normalize_skills(["SQL", "Python", "Pandas"])
 
-print(
-    normalize_skills(test_skills)
-)
+    assert result == ["pandas", "python", "sql"]
+
+
+def test_normalize_skills_ignores_empty_values():
+    result = normalize_skills(["Python", "", "  ", "SQL"])
+
+    assert result == ["python", "sql"]
+
+
+def test_normalize_skills_with_empty_list():
+    assert normalize_skills([]) == []

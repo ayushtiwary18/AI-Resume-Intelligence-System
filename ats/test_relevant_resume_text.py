@@ -1,33 +1,36 @@
+
 from ats.relevant_resume_text import build_relevant_resume_text
 
 
-resume_text = """
-Worked on machine learning projects using Python and SQL.
-Built predictive models and performed data analysis.
-"""
+def test_includes_skills_education_experience_and_resume_content():
+    result = build_relevant_resume_text(
+        "Built machine learning projects.",
+        ["Python", "SQL"],
+        ["B.Tech Computer Science"],
+        ["Data Science Internship"]
+    )
 
-skills = [
-    "Python",
-    "Machine Learning",
-    "SQL",
-    "Pandas"
-]
-
-education = [
-    "B.Tech Computer Science"
-]
-
-experience = [
-    "Data Science Internship"
-]
+    assert "Skills: Python, SQL" in result
+    assert "Education: B.Tech Computer Science" in result
+    assert "Experience: Data Science Internship" in result
+    assert "Resume Content: Built machine learning projects." in result
 
 
-result = build_relevant_resume_text(
-    resume_text,
-    skills,
-    education,
-    experience
-)
+def test_empty_sections_return_empty_string():
+    result = build_relevant_resume_text("", [], [], [])
 
-print("Relevant Resume Text:")
-print(result)
+    assert result == ""
+
+
+def test_only_provided_sections_are_included():
+    result = build_relevant_resume_text(
+        "",
+        ["Python"],
+        [],
+        []
+    )
+
+    assert result == "Skills: Python"
+    assert "Education:" not in result
+    assert "Experience:" not in result
+    assert "Resume Content:" not in result
