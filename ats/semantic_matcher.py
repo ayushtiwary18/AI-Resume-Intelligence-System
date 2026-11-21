@@ -26,7 +26,11 @@ def calculate_semantic_similarity(resume_text, job_description):
         stop_words="english"
     )
 
-    tfidf_matrix = vectorizer.fit_transform(documents)
+    try:
+        tfidf_matrix = vectorizer.fit_transform(documents)
+
+    except ValueError:
+        return 0.0
 
     similarity = cosine_similarity(
         tfidf_matrix[0:1],

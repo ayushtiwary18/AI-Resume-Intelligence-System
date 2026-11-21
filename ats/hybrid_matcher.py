@@ -1,3 +1,6 @@
+import math
+
+
 def calculate_hybrid_match_score(
     ats_score,
     semantic_similarity,
@@ -9,10 +12,32 @@ def calculate_hybrid_match_score(
     using ATS skill matching and semantic similarity.
     """
 
-    if ats_score < 0 or semantic_similarity < 0:
+    try:
+        ats_score = float(ats_score)
+        semantic_similarity = float(semantic_similarity)
+        skill_weight = float(skill_weight)
+        semantic_weight = float(semantic_weight)
+
+    except (TypeError, ValueError):
         return 0.0
 
-    if ats_score > 100 or semantic_similarity > 100:
+    values = [
+        ats_score,
+        semantic_similarity,
+        skill_weight,
+        semantic_weight
+    ]
+
+    if not all(math.isfinite(value) for value in values):
+        return 0.0
+
+    if not (0 <= ats_score <= 100):
+        return 0.0
+
+    if not (0 <= semantic_similarity <= 100):
+        return 0.0
+
+    if skill_weight < 0 or semantic_weight < 0:
         return 0.0
 
     total_weight = skill_weight + semantic_weight

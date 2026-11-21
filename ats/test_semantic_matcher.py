@@ -37,3 +37,11 @@ def test_unrelated_text_has_lower_similarity():
     )
 
     assert related_score > unrelated_score
+
+def test_text_without_usable_vocabulary_returns_zero():
+    score = calculate_semantic_similarity(
+        "the and is of",
+        "a an the is"
+    )
+
+    assert score == 0.0
