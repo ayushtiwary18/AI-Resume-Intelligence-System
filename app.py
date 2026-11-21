@@ -35,6 +35,7 @@ from resume_parser.file_hash import calculate_file_hash
 from ats.hybrid_matcher import calculate_hybrid_match_score
 from ats.skill_normalizer import normalize_skills
 from ats.skill_taxonomy import categorize_skills
+from feature_engineering.profile_builder import build_candidate_profile
 
 st.set_page_config(
     page_title="AI Resume Intelligence System",
@@ -292,37 +293,55 @@ if active_resume_id is not None:
             active_resume_text
         )
 
-        active_email = extract_email(
-            active_resume_text
+        active_email = extract_email(active_resume_text)
+        active_phone = extract_phone(active_resume_text)
+        active_name = extract_name(active_resume_text)
+
+        extracted_data = get_extracted_data_by_resume_id(
+            active_resume_id
         )
 
-        active_phone = extract_phone(
-            active_resume_text
+        if extracted_data:
+            active_skills = (
+                extracted_data["skills"].split(", ")
+                if extracted_data["skills"] else []
+            )
+
+            active_education = (
+                extracted_data["education"].split(", ")
+                if extracted_data["education"] else []
+            )
+
+            active_experience = (
+                extracted_data["experience"].split(", ")
+                if extracted_data["experience"] else []
+            )
+
+            active_name = extracted_data["name"] or active_name
+            active_email = extracted_data["email"] or active_email
+            active_phone = extracted_data["phone"] or active_phone
+
+        else:
+            active_skills = extract_skills(active_cleaned_text)
+            active_education = extract_education(active_cleaned_text)
+            active_experience = extract_experience(active_cleaned_text)
+
+        candidate_profile = build_candidate_profile(
+            name=active_name,
+            email=active_email,
+            phone=active_phone,
+            skills=active_skills,
+            education=active_education,
+            experience=active_experience
         )
 
-        active_name = extract_name(
-            active_resume_text
-        )
-
-        active_skills = extract_skills(
-            active_cleaned_text
-        )
-
-        active_skills = normalize_skills(
-            active_skills
-        )
-
-        resume_skill_categories = categorize_skills(
-            active_skills
-        )
-
-        active_education = extract_education(
-            active_cleaned_text
-        )
-
-        active_experience = extract_experience(
-            active_cleaned_text
-        )
+        active_name = candidate_profile["name"]
+        active_email = candidate_profile["email"]
+        active_phone = candidate_profile["phone"]
+        active_skills = candidate_profile["skills"]
+        active_education = candidate_profile["education"]
+        active_experience = candidate_profile["experience"]
+        resume_skill_categories = candidate_profile["skill_categories"]
 
         st.subheader("Resume Summary")
 
