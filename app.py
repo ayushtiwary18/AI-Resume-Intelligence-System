@@ -36,6 +36,7 @@ from ats.hybrid_matcher import calculate_hybrid_match_score
 from ats.skill_normalizer import normalize_skills
 from ats.skill_taxonomy import categorize_skills
 from feature_engineering.profile_builder import build_candidate_profile
+from ml_models.semantic_model import calculate_ml_similarity
 
 st.set_page_config(
     page_title="AI Resume Intelligence System",
@@ -725,7 +726,12 @@ if active_resume_id is not None:
                         st.success(
                             "New ATS analysis saved to database."
                         )
-                    
+
+                    ml_semantic_similarity = calculate_ml_similarity(
+                        relevant_resume_text,
+                        job_description
+                    )
+
                     st.subheader("Resume Skill Categories")
 
                     if resume_skill_categories:
@@ -769,9 +775,24 @@ if active_resume_id is not None:
                         
                     st.subheader("Resume-JD Semantic Similarity")
 
-                    st.metric(
-                        "Semantic Similarity",
-                        f"{semantic_similarity}%"
+                    col1, col2 = st.columns(2)
+
+                    with col1:
+                        st.metric(
+                            "TF-IDF Similarity",
+                            f"{semantic_similarity}%"
+                        )
+
+                    with col2:
+                        st.metric(
+                            "MiniLM Contextual Similarity",
+                            f"{ml_semantic_similarity}%"
+                        )
+
+                    st.caption(
+                        "MiniLM is experimental. Its similarity score "
+                        "is not a candidate suitability probability and "
+                        "does not affect the ATS or Hybrid Match Score."
                     )
 
                     total_required_skills = (
