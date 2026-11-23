@@ -1,8 +1,8 @@
 from database.connection import get_connection
 
 
-def create_tables():
-    conn = get_connection()
+def create_tables(database_name=None):
+    conn = get_connection(database_name)
     cursor = conn.cursor()
 
     cursor.execute("""
@@ -50,6 +50,50 @@ def create_tables():
             missing_skills TEXT,
             analysis_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (resume_id) REFERENCES resumes(resume_id)
+        )
+    """)
+
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS jobs (
+            job_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL,
+            required_skills TEXT NOT NULL DEFAULT '',
+            min_experience REAL,
+            education TEXT,
+            status TEXT NOT NULL DEFAULT 'Active'
+                CHECK (status IN ('Active', 'Inactive')),
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS job_candidates (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            job_id INTEGER NOT NULL,
+            resume_id INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'New'
+                CHECK (
+                    status IN (
+                        'New',
+                        'Reviewed',
+                        'Shortlisted',
+                        'Rejected'
+                    )
+                ),
+            added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+            FOREIGN KEY (job_id)
+                REFERENCES jobs(job_id)
+                ON DELETE CASCADE,
+
+            FOREIGN KEY (resume_id)
+                REFERENCES resumes(resume_id)
+                ON DELETE CASCADE,
+
+            UNIQUE (job_id, resume_id)
         )
     """)
 

@@ -37,12 +37,13 @@ from ats.skill_normalizer import normalize_skills
 from ats.skill_taxonomy import categorize_skills
 from feature_engineering.profile_builder import build_candidate_profile
 from ml_models.semantic_model import calculate_ml_similarity
+from database.schema import create_tables
 
 st.set_page_config(
     page_title="AI Resume Intelligence System",
     layout="wide"
 )
-
+create_tables()
 st.title("AI Resume Intelligence System")
 
 if "active_resume_id" not in st.session_state:
