@@ -6,16 +6,6 @@ def create_tables(database_name=None):
     cursor = conn.cursor()
 
     cursor.execute("""
-        CREATE TABLE IF NOT EXISTS users(
-            user_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            email TEXT UNIQUE NOT NULL,
-            password TEXT NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-
-    cursor.execute("""
         CREATE TABLE IF NOT EXISTS resumes(
             resume_id INTEGER PRIMARY KEY AUTOINCREMENT,
             original_filename TEXT NOT NULL,

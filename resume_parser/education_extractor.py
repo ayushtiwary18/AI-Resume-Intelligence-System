@@ -1,3 +1,6 @@
+import re
+
+
 DEGREES = [
     "bachelor of technology",
     "b.tech",
@@ -24,13 +27,16 @@ DEGREES = [
 
 def extract_education(text):
 
+    if not text:
+        return []
+
     found_degrees = []
 
     text = text.lower()
 
     for degree in DEGREES:
-
-        if degree in text:
+        pattern = r"(?<!\w)" + re.escape(degree) + r"(?!\w)"
+        if re.search(pattern, text):
             found_degrees.append(degree)
 
     return found_degrees

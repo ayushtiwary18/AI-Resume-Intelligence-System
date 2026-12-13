@@ -33,7 +33,19 @@ SKILLS = [
     "streamlit",
     "git",
     "github",
-    "docker"
+    "docker",
+    "typescript",
+    "postgresql",
+    "sklearn",
+    "pytorch",
+    "artificial intelligence",
+    "computer vision",
+    "aws",
+    "azure",
+    "gcp",
+    "kubernetes",
+    "flask",
+    "react"
 ]
 
 

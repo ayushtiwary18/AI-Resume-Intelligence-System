@@ -23,13 +23,18 @@ from resume_parser.info_extractor import (
 from resume_parser.skill_extractor import extract_skills
 from resume_parser.education_extractor import extract_education
 from resume_parser.experience_extractor import extract_experience
-from ats.job_matcher import extract_required_skills
 from ats.jd_analyzer import extract_jd_skills
+from ats.auto_matcher import evaluate_resume_without_jd
 from ats.skill_gap_analyzer import analyze_skill_gap
 from ats.jd_skill_importance import analyze_skill_importance
 from ats.semantic_matcher import calculate_semantic_similarity
 from ats.scorer import calculate_ats_score
 from ats.recommendations import generate_recommendations
+from ats.resume_improver import (
+    audit_resume_structure,
+    generate_improvement_plan,
+    generate_ai_resume_suggestions,
+)
 from ats.relevant_resume_text import build_relevant_resume_text
 from resume_parser.file_hash import calculate_file_hash
 from ats.hybrid_matcher import calculate_hybrid_match_score
@@ -45,6 +50,20 @@ st.set_page_config(
 )
 create_tables()
 st.title("AI Resume Intelligence System")
+
+with st.sidebar:
+    st.subheader("AI Coaching Settings")
+    use_ai_suggestions = st.checkbox(
+        "Enable AI Rewrite Suggestions (Gemini)",
+        value=False,
+        help="Uses Gemini when a key is configured; otherwise falls back to local deterministic suggestions."
+    )
+    gemini_api_key = st.text_input(
+        "Gemini API Key (optional)",
+        value=os.getenv("GEMINI_API_KEY", ""),
+        type="password",
+        help="Leave blank to use local deterministic resume improvement suggestions."
+    )
 
 if "active_resume_id" not in st.session_state:
     st.session_state.active_resume_id = None
@@ -546,431 +565,565 @@ if active_resume_id is not None:
                     "No experience duration found."
                 )
 
+            st.subheader("Resume Readiness Audit")
+
+            general_audit = audit_resume_structure(
+                active_resume_text,
+                candidate_profile
+            )
+
+            audit_col1, audit_col2, audit_col3, audit_col4 = st.columns(4)
+            audit_col1.metric(
+                "Readiness Score",
+                f"{general_audit['readiness_score']}/100"
+            )
+            audit_col2.metric(
+                "Word Count",
+                general_audit["word_count"]
+            )
+            audit_col3.metric(
+                "Quantified Metrics",
+                general_audit["metrics_count"]
+            )
+            audit_col4.metric(
+                "Action Verbs",
+                general_audit["action_verbs_count"]
+            )
+
+            with st.expander("View General Resume Change Suggestions", expanded=False):
+                if general_audit["missing_sections"]:
+                    st.write(
+                        "**Missing Standard Sections:**",
+                        ", ".join(general_audit["missing_sections"])
+                    )
+                for item in general_audit["suggestions"]:
+                    st.write(
+                        f"**[{item['priority']}] {item['category']}:** "
+                        f"{item['issue']} — *{item['action']}*"
+                    )
+                    if item.get("example"):
+                        st.caption(f"Example: {item['example']}")
+
             st.subheader(
-                "Job Description"
+                "ATS Evaluation Mode"
             )
 
-            job_description = st.text_area(
-                "Paste the job description here",
-                height=250,
-                placeholder=(
-                    "Example: We are looking for a "
-                    "Data Scientist with Python, SQL, "
-                    "Pandas and Machine Learning skills..."
+            ats_mode = st.radio(
+                "Choose how you want to check your ATS score:",
+                options=[
+                    "With Job Description",
+                    "Auto-ATS (Without Job Description)",
+                ],
+                horizontal=True,
+            )
+
+            if ats_mode == "Auto-ATS (Without Job Description)":
+
+                st.caption(
+                    "Evaluates your resume readiness and automatically matches your "
+                    "summary and skills against related benchmark roles and active jobs."
                 )
-            )
 
-            if job_description.strip():
+                if st.button("Run Auto-ATS Evaluation"):
 
-                if st.button(
-                    "Analyze Resume Against Job Description"
-                ):
-
-                    existing_analysis = (
-                        get_existing_ats_analysis(
-                            active_resume_id,
-                            job_description
-                        )
+                    auto_result = evaluate_resume_without_jd(
+                        resume_text=active_resume_text,
+                        candidate_profile=candidate_profile,
                     )
 
-                    required_skills = extract_jd_skills(job_description)
-                    required_skills = normalize_skills(required_skills)
-                    jd_skill_categories = categorize_skills(required_skills)
+                    best_match = auto_result["best_match"]
 
-                    if existing_analysis:
+                    mcol1, mcol2, mcol3, mcol4 = st.columns(4)
+                    mcol1.metric(
+                        "Auto-ATS Overall Score",
+                        f"{auto_result['overall_auto_ats_score']}%"
+                    )
+                    mcol2.metric(
+                        "Resume Readiness",
+                        f"{auto_result['readiness_score']}/100"
+                    )
+                    mcol3.metric(
+                        "Best-Fit Role",
+                        best_match["title"] if best_match else "N/A"
+                    )
+                    mcol4.metric(
+                        "Best-Fit Hybrid Match",
+                        f"{best_match['hybrid_score']}%" if best_match else "0%"
+                    )
 
-                        st.info(
-                            "This resume has already been "
-                            "analyzed against this Job Description."
+                    if auto_result["resume_summary_excerpt"]:
+                        st.markdown("**Detected Resume Summary / Opening Focus**")
+                        st.write(auto_result["resume_summary_excerpt"])
+
+                    st.subheader("Top Matching Roles & Related Jobs")
+
+                    for rank, role in enumerate(auto_result["top_matches"], start=1):
+                        with st.expander(
+                            f"#{rank} {role['title']} ({role['source']}) — "
+                            f"Hybrid Match: {role['hybrid_score']}%",
+                            expanded=(rank == 1),
+                        ):
+                            rcol1, rcol2, rcol3 = st.columns(3)
+                            rcol1.metric("Skill ATS Score", f"{role['ats_score']}%")
+                            rcol2.metric("TF-IDF Similarity", f"{role['semantic_similarity']}%")
+                            rcol3.metric("Hybrid Score", f"{role['hybrid_score']}%")
+
+                            st.write(
+                                "**Matched Skills:**",
+                                ", ".join(s.title() for s in role["matched_skills"]) or "None"
+                            )
+                            st.write(
+                                "**Missing Skills:**",
+                                ", ".join(s.title() for s in role["missing_skills"]) or "None"
+                            )
+
+                    st.subheader("Suggested Resume Changes (For Best-Fit Role)")
+                    plan = auto_result["improvement_plan"]
+                    for item in plan["suggestions"]:
+                        with st.container(border=True):
+                            st.write(f"**[{item['priority']}] {item['category']}**")
+                            st.write(item["issue"])
+                            st.write(f"**What to change:** {item['action']}")
+                            if item.get("example"):
+                                st.caption(f"Example: {item['example']}")
+
+                    st.markdown("**Suggested Resume Summary Draft**")
+                    st.info(plan["suggested_summary"])
+
+                    if use_ai_suggestions and best_match:
+                        st.subheader("AI-Assisted Rewrite Suggestions")
+                        ai_result = generate_ai_resume_suggestions(
+                            resume_text=active_resume_text,
+                            job_description=best_match["description"],
+                            matched_skills=best_match["matched_skills"],
+                            missing_skills=best_match["missing_skills"],
+                            audit_result=plan["audit"],
+                            api_key=gemini_api_key,
+                        )
+                        if ai_result["source"] == "gemini":
+                            st.markdown(ai_result["ai_text"])
+                        else:
+                            st.warning(ai_result["error"])
+
+                    st.info(
+                        "Tip: Open **Interview Prep** in the left sidebar to practice "
+                        "interview questions tailored to this resume and role."
+                    )
+
+            else:
+
+                st.subheader(
+                    "Job Description"
+                )
+
+                job_description = st.text_area(
+                    "Paste the job description here",
+                    height=250,
+                    placeholder=(
+                        "Example: We are looking for a "
+                        "Data Scientist with Python, SQL, "
+                        "Pandas and Machine Learning skills..."
+                    )
+                )
+
+                if job_description.strip():
+
+                    if st.button(
+                        "Analyze Resume Against Job Description"
+                    ):
+
+                        existing_analysis = (
+                            get_existing_ats_analysis(
+                                active_resume_id,
+                                job_description
+                            )
                         )
 
-                        relevant_resume_text = build_relevant_resume_text(
-                            active_resume_text,
-                            active_skills,
-                            active_education,
-                            active_experience
+                        required_skills = extract_jd_skills(job_description)
+                        required_skills = normalize_skills(required_skills)
+                        jd_skill_categories = categorize_skills(required_skills)
+                        skill_importance = (
+                            analyze_skill_importance(
+                                job_description,
+                                required_skills
+                            )
+                            if required_skills
+                            else {}
                         )
 
-                        semantic_similarity = calculate_semantic_similarity(
+                        if existing_analysis:
+
+                            st.info(
+                                "This resume has already been "
+                                "analyzed against this Job Description."
+                            )
+
+                            relevant_resume_text = build_relevant_resume_text(
+                                active_resume_text,
+                                active_skills,
+                                active_education,
+                                active_experience
+                            )
+
+                            semantic_similarity = calculate_semantic_similarity(
+                                relevant_resume_text,
+                                job_description
+                            )
+
+                            score = existing_analysis["ats_score"]
+                            hybrid_score = calculate_hybrid_match_score(
+                                score,
+                                semantic_similarity
+                            )
+
+                            score = existing_analysis[
+                                "ats_score"
+                            ]
+
+                            matched_skills = (
+                                existing_analysis[
+                                    "matched_skills"
+                                ].split(", ")
+                                if existing_analysis[
+                                    "matched_skills"
+                                ]
+                                else []
+                            )
+
+                            missing_skills = (
+                                existing_analysis[
+                                    "missing_skills"
+                                ].split(", ")
+                                if existing_analysis[
+                                    "missing_skills"
+                                ]
+                                else []
+                            )
+                        else:
+                        
+
+                            st.subheader("Detected Job Description Skills")
+
+                            if required_skills:
+
+                                for skill in required_skills:
+
+                                    skill_data = skill_importance.get(
+                                        skill.lower(),
+                                        {}
+                                    )
+
+                                    count = skill_data.get("count", 0)
+                                    importance = skill_data.get(
+                                        "importance",
+                                        "Normal"
+                                    )
+
+                                    st.write(
+                                        f"• **{skill.title()}** — "
+                                        f"{importance} Importance "
+                                        f"({count} occurrence(s))"
+                                    )
+
+                            else:
+
+                                st.warning(
+                                    "No recognized skills were found "
+                                    "in the job description."
+                                )
+                            
+                            skill_gap = analyze_skill_gap(
+                                active_skills,
+                                required_skills
+                            )
+
+                            st.subheader("Skill Gap Analysis")
+
+                            st.write(
+                                f"Your resume matches "
+                                f"{len(skill_gap['matched_skills'])} out of "
+                                f"{len(required_skills)} required skills."
+                            )
+
+                            col1, col2 = st.columns(2)
+
+                            with col1:
+                                st.metric(
+                                    "Skill Match",
+                                    f"{skill_gap['match_percentage']}%"
+                                )
+
+                            with col2:
+                                st.metric(
+                                    "Skill Gap",
+                                    f"{skill_gap['gap_percentage']}%"
+                                )
+
+                            (
+                                score,
+                                matched_skills,
+                                missing_skills
+                            ) = calculate_ats_score(
+                                active_skills,
+                                required_skills
+                            )
+
+                            relevant_resume_text = build_relevant_resume_text(
+                                active_resume_text,
+                                active_skills,
+                                active_education,
+                                active_experience
+                            )
+
+                            semantic_similarity = calculate_semantic_similarity(
+                                relevant_resume_text,
+                                job_description
+                            )
+
+                            hybrid_score = calculate_hybrid_match_score(
+                                score,
+                                semantic_similarity
+                            )
+
+                            save_ats_analysis(
+                                active_resume_id,
+                                job_description,
+                                score,
+                                matched_skills,
+                                missing_skills
+                            )
+
+                            st.success(
+                                "New ATS analysis saved to database."
+                            )
+
+                        ml_semantic_similarity = calculate_ml_similarity(
                             relevant_resume_text,
                             job_description
                         )
 
-                        score = existing_analysis["ats_score"]
-                        hybrid_score = calculate_hybrid_match_score(
-                            score,
-                            semantic_similarity
-                        )
+                        st.subheader("Resume Skill Categories")
 
-                        score = existing_analysis[
-                            "ats_score"
-                        ]
-
-                        matched_skills = (
-                            existing_analysis[
-                                "matched_skills"
-                            ].split(", ")
-                            if existing_analysis[
-                                "matched_skills"
-                            ]
-                            else []
-                        )
-
-                        missing_skills = (
-                            existing_analysis[
-                                "missing_skills"
-                            ].split(", ")
-                            if existing_analysis[
-                                "missing_skills"
-                            ]
-                            else []
-                        )
-                    else:
-                        
-
-                        st.subheader("Detected Job Description Skills")
-
-                        if required_skills:
-
-                            skill_importance = analyze_skill_importance(
-                                job_description,
-                                required_skills
-                            )
-
-                            for skill in required_skills:
-
-                                skill_data = skill_importance.get(
-                                    skill.lower(),
-                                    {}
-                                )
-
-                                count = skill_data.get("count", 0)
-                                importance = skill_data.get(
-                                    "importance",
-                                    "Normal"
-                                )
-
+                        if resume_skill_categories:
+                            for category, skills in resume_skill_categories.items():
                                 st.write(
-                                    f"• **{skill.title()}** — "
-                                    f"{importance} Importance "
-                                    f"({count} occurrence(s))"
+                                    f"**{category.title()}**: "
+                                    f"{', '.join(skill.title() for skill in skills)}"
                                 )
-
                         else:
+                            st.info("No skill categories identified in the resume.")
 
-                            st.warning(
-                                "No recognized skills were found "
-                                "in the job description."
-                            )
-                            
-                        skill_gap = analyze_skill_gap(
-                            active_skills,
-                            required_skills
+                        st.subheader("Job Description Skill Categories")
+
+                        if jd_skill_categories:
+                            for category, skills in jd_skill_categories.items():
+                                st.write(
+                                    f"**{category.title()}**: "
+                                    f"{', '.join(skill.title() for skill in skills)}"
+                                )
+                        else:
+                            st.info("No skill categories identified in the job description.")
+
+                        st.subheader(
+                            "ATS Analysis"
                         )
-
-                        st.subheader("Skill Gap Analysis")
-
-                        st.write(
-                            f"Your resume matches "
-                            f"{len(skill_gap['matched_skills'])} out of "
-                            f"{len(required_skills)} required skills."
-                        )
+                        st.subheader("Resume-JD Match")
 
                         col1, col2 = st.columns(2)
 
                         with col1:
                             st.metric(
-                                "Skill Match",
-                                f"{skill_gap['match_percentage']}%"
+                                "Semantic Similarity",
+                                f"{semantic_similarity}%"
                             )
 
                         with col2:
                             st.metric(
-                                "Skill Gap",
-                                f"{skill_gap['gap_percentage']}%"
+                                "Hybrid Match Score",
+                                f"{hybrid_score}%"
                             )
-
-                        (
-                            score,
-                            matched_skills,
-                            missing_skills
-                        ) = calculate_ats_score(
-                            active_skills,
-                            required_skills
-                        )
-
-                        relevant_resume_text = build_relevant_resume_text(
-                            active_resume_text,
-                            active_skills,
-                            active_education,
-                            active_experience
-                        )
-
-                        semantic_similarity = calculate_semantic_similarity(
-                            relevant_resume_text,
-                            job_description
-                        )
-
-                        hybrid_score = calculate_hybrid_match_score(
-                            score,
-                            semantic_similarity
-                        )
-
-                        save_ats_analysis(
-                            active_resume_id,
-                            job_description,
-                            score,
-                            matched_skills,
-                            missing_skills
-                        )
-
-                        st.success(
-                            "New ATS analysis saved to database."
-                        )
-
-                    ml_semantic_similarity = calculate_ml_similarity(
-                        relevant_resume_text,
-                        job_description
-                    )
-
-                    st.subheader("Resume Skill Categories")
-
-                    if resume_skill_categories:
-                        for category, skills in resume_skill_categories.items():
-                            st.write(
-                                f"**{category.title()}**: "
-                                f"{', '.join(skill.title() for skill in skills)}"
-                            )
-                    else:
-                        st.info("No skill categories identified in the resume.")
-
-                    st.subheader("Job Description Skill Categories")
-
-                    if jd_skill_categories:
-                        for category, skills in jd_skill_categories.items():
-                            st.write(
-                                f"**{category.title()}**: "
-                                f"{', '.join(skill.title() for skill in skills)}"
-                            )
-                    else:
-                        st.info("No skill categories identified in the job description.")
-
-                    st.subheader(
-                        "ATS Analysis"
-                    )
-                    st.subheader("Resume-JD Match")
-
-                    col1, col2 = st.columns(2)
-
-                    with col1:
-                        st.metric(
-                            "Semantic Similarity",
-                            f"{semantic_similarity}%"
-                        )
-
-                    with col2:
-                        st.metric(
-                            "Hybrid Match Score",
-                            f"{hybrid_score}%"
-                        )
                         
-                    st.subheader("Resume-JD Semantic Similarity")
+                        st.subheader("Resume-JD Semantic Similarity")
 
-                    col1, col2 = st.columns(2)
+                        col1, col2 = st.columns(2)
 
-                    with col1:
-                        st.metric(
-                            "TF-IDF Similarity",
-                            f"{semantic_similarity}%"
+                        with col1:
+                            st.metric(
+                                "TF-IDF Similarity",
+                                f"{semantic_similarity}%"
+                            )
+
+                        with col2:
+                            st.metric(
+                                "MiniLM Contextual Similarity",
+                                f"{ml_semantic_similarity}%"
+                            )
+
+                        st.caption(
+                            "MiniLM is experimental. Its similarity score "
+                            "is not a candidate suitability probability and "
+                            "does not affect the ATS or Hybrid Match Score."
                         )
 
-                    with col2:
-                        st.metric(
-                            "MiniLM Contextual Similarity",
-                            f"{ml_semantic_similarity}%"
+                        total_required_skills = (
+                            len(matched_skills) + len(missing_skills)
                         )
 
-                    st.caption(
-                        "MiniLM is experimental. Its similarity score "
-                        "is not a candidate suitability probability and "
-                        "does not affect the ATS or Hybrid Match Score."
-                    )
+                        col1, col2, col3, col4 = st.columns(4)
 
-                    total_required_skills = (
-                        len(matched_skills) + len(missing_skills)
-                    )
+                        col1.metric(
+                            "ATS Match Score",
+                            f"{score}%"
+                        )
 
-                    col1, col2, col3, col4 = st.columns(4)
+                        col2.metric(
+                            "Required Skills",
+                            total_required_skills
+                        )
 
-                    col1.metric(
-                        "ATS Match Score",
-                        f"{score}%"
-                    )
-
-                    col2.metric(
-                        "Required Skills",
-                        total_required_skills
-                    )
-
-                    col3.metric(
-                        "Matched Skills",
-                        len(matched_skills)
-                    )
-
-                    col4.metric(
-                        "Missing Skills",
-                        len(missing_skills)
-                    )
-
-                    st.progress(
-                        int(score) / 100,
-                        text=f"ATS Match Score: {score}%"
-                    )
-
-                    st.subheader("Skill Match Breakdown")
-
-                    if total_required_skills > 0:
-
-                        match_percentage = (
+                        col3.metric(
+                            "Matched Skills",
                             len(matched_skills)
-                            / total_required_skills
-                        ) * 100
+                        )
 
-                        st.write(
-                            f"Your resume matches "
-                            f"{len(matched_skills)} out of "
-                            f"{total_required_skills} required skills."
+                        col4.metric(
+                            "Missing Skills",
+                            len(missing_skills)
                         )
 
                         st.progress(
-                            int(match_percentage) / 100,
-                            text=f"Skill Match: {match_percentage:.1f}%"
+                            int(score) / 100,
+                            text=f"ATS Match Score: {score}%"
                         )
 
-                    else:
+                        st.subheader("Skill Match Breakdown")
 
-                        st.info(
-                            "No required skills were identified "
-                            "from the job description."
-                        )
+                        if total_required_skills > 0:
 
-                    matched_col, missing_col = (
-                        st.columns(2)
-                    )
+                            match_percentage = (
+                                len(matched_skills)
+                                / total_required_skills
+                            ) * 100
 
-                    with matched_col:
-
-                        st.subheader(
-                            "Matched Skills"    
-                        )
-
-                        if matched_skills:
-
-                            for skill in matched_skills:
-
-                                st.write(
-                                    "✓",
-                                    skill.title()
-                                )
-                        else:
-                            st.info(
-                                "No matching skills found."
+                            st.write(
+                                f"Your resume matches "
+                                f"{len(matched_skills)} out of "
+                                f"{total_required_skills} required skills."
                             )
 
-                    with missing_col:
-                        st.subheader(
-                            "Missing Skills"
-                        )
+                            st.progress(
+                                int(match_percentage) / 100,
+                                text=f"Skill Match: {match_percentage:.1f}%"
+                            )
 
-                        if missing_skills:
-
-                            for skill in missing_skills:
-
-                                st.write(
-                                    "✗",
-                                    skill.title()
-                                )
                         else:
 
                             st.info(
-                                "No missing skills."
+                                "No required skills were identified "
+                                "from the job description."
                             )
 
-                    recommendations = (
-                        generate_recommendations(
-                            score,
-                            matched_skills,
-                            missing_skills
-                        )
-                    )
-
-                    st.subheader(
-                        "Recommendations"
-                    )
-
-                    for recommendation in recommendations:
-
-                        st.write(
-                            "•",
-                            recommendation
+                        matched_col, missing_col = (
+                            st.columns(2)
                         )
 
-                    st.subheader(
-                        "ATS Analysis History"
-                    )
+                        with matched_col:
 
-                    analysis_history = (
-                        get_ats_analyses_by_resume_id(
-                            active_resume_id
+                            st.subheader(
+                                "Matched Skills"    
+                            )
+
+                            if matched_skills:
+
+                                for skill in matched_skills:
+
+                                    st.write(
+                                        "✓",
+                                        skill.title()
+                                    )
+                            else:
+                                st.info(
+                                    "No matching skills found."
+                                )
+
+                        with missing_col:
+                            st.subheader(
+                                "Missing Skills"
+                            )
+
+                            if missing_skills:
+
+                                for skill in missing_skills:
+
+                                    st.write(
+                                        "✗",
+                                        skill.title()
+                                    )
+                            else:
+
+                                st.info(
+                                    "No missing skills."
+                                )
+
+                        recommendations = (
+                            generate_recommendations(
+                                score,
+                                matched_skills,
+                                missing_skills
+                            )
                         )
-                    )
 
-                    if analysis_history:
-
-                        for analysis in analysis_history:
-
-                            st.write(
-                                f"**Analysis "
-                                f"{analysis['analysis_id']}**"
-                            )
-
-                            st.write(
-                                f"ATS Score: "
-                                f"{analysis['ats_score']}%"
-                            )
-
-                            st.write(
-                                f"Analyzed On: "
-                                f"{analysis['analysis_time']}"
-                            )
-
-                            st.write(
-                                "Matched Skills:",
-                                analysis[
-                                    "matched_skills"
-                                ]
-                                if analysis[
-                                    "matched_skills"
-                                ]
-                                else "None"
-                            )
-
-                            st.write(
-                                "Missing Skills:",
-                                analysis[
-                                    "missing_skills"
-                                ]
-                                if analysis[
-                                    "missing_skills"
-                                ]
-                                else "None"
-                            )
-
-                            st.divider()
-                    else:
-                        st.info(
-                            "No previous ATS analyses found."
+                        st.subheader(
+                            "Recommendations"
                         )
+
+                        for recommendation in recommendations:
+
+                            st.write(
+                                "•",
+                                recommendation
+                            )
+
+                        improvement_plan = generate_improvement_plan(
+                            resume_text=active_resume_text,
+                            candidate_profile=candidate_profile,
+                            job_description=job_description,
+                            ats_score=score,
+                            matched_skills=matched_skills,
+                            missing_skills=missing_skills,
+                            skill_importance=skill_importance,
+                            semantic_similarity=semantic_similarity,
+                        )
+
+                        st.subheader("Suggested Resume Changes")
+
+                        for item in improvement_plan["suggestions"]:
+                            with st.container(border=True):
+                                st.write(
+                                    f"**[{item['priority']}] {item['category']}**"
+                                )
+                                st.write(item["issue"])
+                                st.write(f"**What to change:** {item['action']}")
+                                if item.get("example"):
+                                    st.caption(f"Example: {item['example']}")
+
+                        st.markdown("**Suggested Resume Summary Draft**")
+                        st.info(improvement_plan["suggested_summary"])
+
+                        if use_ai_suggestions:
+                            st.subheader("AI-Assisted Rewrite Suggestions")
+                            ai_result = generate_ai_resume_suggestions(
+                                resume_text=active_resume_text,
+                                job_description=job_description,
+                                matched_skills=matched_skills,
+                                missing_skills=missing_skills,
+                                audit_result=improvement_plan["audit"],
+                                api_key=gemini_api_key,
+                            )
+                            if ai_result["source"] == "gemini":
+                                st.markdown(ai_result["ai_text"])
+                            else:
+                                st.warning(ai_result["error"])
         else:
             st.error(
                 "No readable text found. "

@@ -1,3 +1,4 @@
+import re
 from collections import Counter
 
 
@@ -17,7 +18,8 @@ def analyze_skill_importance(job_description, detected_skills):
     for skill in detected_skills:
         skill_lower = skill.lower().strip()
 
-        count = text.count(skill_lower)
+        pattern = r"(?<!\w)" + re.escape(skill_lower) + r"(?!\w)"
+        count = len(re.findall(pattern, text))
 
         skill_counts[skill_lower] = count
 
