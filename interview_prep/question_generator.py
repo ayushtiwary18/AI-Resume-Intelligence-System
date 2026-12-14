@@ -1,9 +1,9 @@
-import os
 import re
 
 from ats.jd_analyzer import extract_jd_skills
 from ats.skill_gap_analyzer import analyze_skill_gap
 from ats.skill_normalizer import normalize_skills
+from ml_models.gemini_config import DEFAULT_GEMINI_MODEL, generate_gemini_text
 
 
 SKILL_QUESTION_BANK = {
@@ -475,30 +475,12 @@ def generate_ai_interview_prep(
     matched_skills=None,
     missing_skills=None,
     api_key=None,
-    model_name="gemini-2.5-flash",
+    model_name=DEFAULT_GEMINI_MODEL,
 ):
     """
     Generate customized mock interview questions and sample answer frameworks
     via Gemini when an API key is available, falling back cleanly otherwise.
     """
-    resolved_key = (api_key or os.getenv("GEMINI_API_KEY") or "").strip()
-
-    if not resolved_key:
-        return {
-            "source": "deterministic",
-            "ai_text": None,
-            "error": "No GEMINI_API_KEY provided. Using deterministic interview prep above.",
-        }
-
-    try:
-        import google.generativeai as genai
-    except ImportError:
-        return {
-            "source": "deterministic",
-            "ai_text": None,
-            "error": "google-generativeai package is not installed. Using deterministic interview prep above.",
-        }
-
     matched_str = ", ".join(matched_skills or []) or "None"
     missing_str = ", ".join(missing_skills or []) or "None"
     jd_block = (
@@ -519,28 +501,46 @@ def generate_ai_interview_prep(
         f"Resume Text:\n{(resume_text or '').strip()[:6000]}"
     )
 
-    try:
-        genai.configure(api_key=resolved_key)
-        model = genai.GenerativeModel(model_name)
-        response = model.generate_content(prompt)
-        text = getattr(response, "text", None)
+    return generate_gemini_text(
+        prompt=prompt,
+        api_key=api_key,
+        model_name=model_name,
+        fallback_message="Using deterministic interview prep above.",
+    )
 
-        if not text or not text.strip():
-            return {
-                "source": "deterministic",
-                "ai_text": None,
-                "error": "Gemini returned an empty response. Falling back to deterministic prep.",
-            }
 
-        return {
-            "source": "gemini",
-            "ai_text": text.strip(),
-            "error": None,
-        }
-
-    except Exception as error:
+def evaluate_practice_answer_with_ai(
+    question,
+    user_answer,
+    expected_points=None,
+    api_key=None,
+    model_name=DEFAULT_GEMINI_MODEL,
+):
+    """
+    Provide Gemini-powered feedback on a candidate's practice interview answer,
+    falling back cleanly if no API key is set.
+    """
+    if not user_answer or not user_answer.strip():
         return {
             "source": "deterministic",
             "ai_text": None,
-            "error": f"Gemini request failed ({error}). Using deterministic prep.",
+            "error": "Write a practice answer first before requesting AI feedback.",
         }
+
+    points_block = "\n".join(f"- {p}" for p in (expected_points or [])) or "None"
+    prompt = (
+        "You are a constructive technical interview coach. Evaluate the candidate's practice answer concisely in Markdown:\n"
+        "- **What Worked Well** (1-2 bullets)\n"
+        "- **What Is Missing or Vague** (1-2 bullets)\n"
+        "- **Stronger 3-Sentence Sample Upgrade** (rewritten in first person)\n\n"
+        f"Interview Question: {question}\n"
+        f"Key Points Expected:\n{points_block}\n\n"
+        f"Candidate Answer:\n{user_answer.strip()[:2500]}"
+    )
+
+    return generate_gemini_text(
+        prompt=prompt,
+        api_key=api_key,
+        model_name=model_name,
+        fallback_message="Showing deterministic rubric feedback above.",
+    )

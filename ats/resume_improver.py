@@ -1,5 +1,6 @@
-import os
 import re
+
+from ml_models.gemini_config import DEFAULT_GEMINI_MODEL, generate_gemini_text
 
 
 STANDARD_SECTIONS = {
@@ -475,30 +476,12 @@ def generate_ai_resume_suggestions(
     missing_skills=None,
     audit_result=None,
     api_key=None,
-    model_name="gemini-2.5-flash",
+    model_name=DEFAULT_GEMINI_MODEL,
 ):
     """
     Generate LLM-powered resume rewrite suggestions using Gemini when an API key
     is available, falling back cleanly to deterministic suggestions otherwise.
     """
-    resolved_key = (api_key or os.getenv("GEMINI_API_KEY") or "").strip()
-
-    if not resolved_key:
-        return {
-            "source": "deterministic",
-            "ai_text": None,
-            "error": "No GEMINI_API_KEY provided. Showing deterministic improvement suggestions.",
-        }
-
-    try:
-        import google.generativeai as genai
-    except ImportError:
-        return {
-            "source": "deterministic",
-            "ai_text": None,
-            "error": "google-generativeai package is not installed. Showing deterministic suggestions.",
-        }
-
     matched_str = ", ".join(matched_skills or []) or "None"
     missing_str = ", ".join(missing_skills or []) or "None"
     missing_sections = ", ".join((audit_result or {}).get("missing_sections") or []) or "None"
@@ -522,28 +505,9 @@ def generate_ai_resume_suggestions(
         f"Resume Text:\n{(resume_text or '').strip()[:6000]}"
     )
 
-    try:
-        genai.configure(api_key=resolved_key)
-        model = genai.GenerativeModel(model_name)
-        response = model.generate_content(prompt)
-        text = getattr(response, "text", None)
-
-        if not text or not text.strip():
-            return {
-                "source": "deterministic",
-                "ai_text": None,
-                "error": "Gemini returned an empty response. Falling back to deterministic suggestions.",
-            }
-
-        return {
-            "source": "gemini",
-            "ai_text": text.strip(),
-            "error": None,
-        }
-
-    except Exception as error:
-        return {
-            "source": "deterministic",
-            "ai_text": None,
-            "error": f"Gemini request failed ({error}). Showing deterministic suggestions.",
-        }
+    return generate_gemini_text(
+        prompt=prompt,
+        api_key=api_key,
+        model_name=model_name,
+        fallback_message="Showing deterministic improvement suggestions.",
+    )

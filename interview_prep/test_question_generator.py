@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 
 from interview_prep.question_generator import (
     evaluate_practice_answer,
+    evaluate_practice_answer_with_ai,
     generate_ai_interview_prep,
     generate_interview_prep,
 )
@@ -68,7 +69,10 @@ class TestInterviewQuestionGenerator(unittest.TestCase):
         self.assertGreater(detailed["score"], 75)
 
     def test_ai_interview_prep_falls_back_without_key(self):
-        with patch.dict("os.environ", {}, clear=True):
+        with patch.dict("os.environ", {}, clear=True), patch(
+            "ml_models.gemini_config.load_env_file",
+            return_value=False,
+        ):
             result = generate_ai_interview_prep("Python resume", api_key="")
 
         self.assertEqual(result["source"], "deterministic")
@@ -77,12 +81,17 @@ class TestInterviewQuestionGenerator(unittest.TestCase):
     def test_ai_interview_prep_uses_gemini_when_key_given(self):
         mock_response = MagicMock()
         mock_response.text = "## 1. Role-Specific Technical Questions\n- Explain GIL."
-        mock_model = MagicMock()
-        mock_model.generate_content.return_value = mock_response
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
         mock_genai = MagicMock()
-        mock_genai.GenerativeModel.return_value = mock_model
+        mock_genai.Client.return_value = mock_client
+        mock_google = MagicMock()
+        mock_google.genai = mock_genai
 
-        with patch.dict("sys.modules", {"google.generativeai": mock_genai}):
+        with patch.dict(
+            "sys.modules",
+            {"google": mock_google, "google.genai": mock_genai},
+        ):
             result = generate_ai_interview_prep(
                 "Python resume",
                 job_description="Python Engineer",
@@ -91,6 +100,35 @@ class TestInterviewQuestionGenerator(unittest.TestCase):
 
         self.assertEqual(result["source"], "gemini")
         self.assertIn("Explain GIL", result["ai_text"])
+
+    def test_evaluate_practice_answer_with_ai_falls_back_when_empty(self):
+        result = evaluate_practice_answer_with_ai("Explain SQL.", "")
+        self.assertEqual(result["source"], "deterministic")
+        self.assertIsNone(result["ai_text"])
+
+    def test_evaluate_practice_answer_with_ai_uses_gemini_when_key_given(self):
+        mock_response = MagicMock()
+        mock_response.text = "**What Worked Well**\nClear indexing explanation."
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
+        mock_genai = MagicMock()
+        mock_genai.Client.return_value = mock_client
+        mock_google = MagicMock()
+        mock_google.genai = mock_genai
+
+        with patch.dict(
+            "sys.modules",
+            {"google": mock_google, "google.genai": mock_genai},
+        ):
+            result = evaluate_practice_answer_with_ai(
+                "Explain SQL indexing.",
+                "I used EXPLAIN and composite indexes.",
+                expected_points=["Use EXPLAIN"],
+                api_key="test-key",
+            )
+
+        self.assertEqual(result["source"], "gemini")
+        self.assertIn("What Worked Well", result["ai_text"])
 
 
 if __name__ == "__main__":

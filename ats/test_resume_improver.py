@@ -110,7 +110,10 @@ class TestResumeImprover(unittest.TestCase):
         self.assertIn("Tensorflow", summary)
 
     def test_ai_suggestions_fall_back_when_no_api_key(self):
-        with patch.dict("os.environ", {}, clear=True):
+        with patch.dict("os.environ", {}, clear=True), patch(
+            "ml_models.gemini_config.load_env_file",
+            return_value=False,
+        ):
             result = generate_ai_resume_suggestions(
                 resume_text="Python developer",
                 api_key="",
@@ -123,13 +126,18 @@ class TestResumeImprover(unittest.TestCase):
     def test_ai_suggestions_return_gemini_response_when_key_valid(self):
         mock_response = MagicMock()
         mock_response.text = "## Suggested Professional Summary\nStrong Python engineer."
-        mock_model = MagicMock()
-        mock_model.generate_content.return_value = mock_response
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
 
         mock_genai = MagicMock()
-        mock_genai.GenerativeModel.return_value = mock_model
+        mock_genai.Client.return_value = mock_client
+        mock_google = MagicMock()
+        mock_google.genai = mock_genai
 
-        with patch.dict("sys.modules", {"google.generativeai": mock_genai}):
+        with patch.dict(
+            "sys.modules",
+            {"google": mock_google, "google.genai": mock_genai},
+        ):
             result = generate_ai_resume_suggestions(
                 resume_text="Python developer",
                 job_description="Need Python",
@@ -142,7 +150,7 @@ class TestResumeImprover(unittest.TestCase):
         self.assertEqual(result["source"], "gemini")
         self.assertIn("Suggested Professional Summary", result["ai_text"])
         self.assertIsNone(result["error"])
-        mock_genai.configure.assert_called_once_with(api_key="fake-test-key")
+        mock_genai.Client.assert_called_once_with(api_key="fake-test-key")
 
 
 if __name__ == "__main__":

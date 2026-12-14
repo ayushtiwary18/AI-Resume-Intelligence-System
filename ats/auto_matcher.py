@@ -188,42 +188,16 @@ def extract_resume_summary_excerpt(resume_text, max_chars=450):
     return excerpt
 
 
-def _load_active_db_jobs():
-    """Fetch active job postings from SQLite safely."""
-    try:
-        from database.recruiter_operations import get_all_jobs
-
-        rows = get_all_jobs(status="Active")
-    except Exception:
-        return []
-
-    jobs = []
-    for row in rows:
-        raw_skills = row["required_skills"] or ""
-        parsed_skills = [s.strip() for s in raw_skills.split(",") if s.strip()]
-        jobs.append(
-            {
-                "title": row["title"],
-                "description": row["description"],
-                "required_skills": parsed_skills,
-                "source": "Recruiter Job",
-                "job_id": row["job_id"],
-            }
-        )
-    return jobs
-
-
 def evaluate_resume_without_jd(
     resume_text,
     candidate_profile=None,
     custom_jobs=None,
-    include_db_jobs=True,
     top_n=5,
 ):
     """
     Calculate an automatic ATS score without requiring a pasted JD by
     combining resume readiness with matching against related benchmark roles
-    and active job openings.
+    and optional custom target roles.
     """
     candidate_profile = candidate_profile or {}
     text = (resume_text or "").strip()
@@ -264,11 +238,9 @@ def evaluate_resume_without_jd(
                     "title": job["title"],
                     "description": job.get("description", ""),
                     "required_skills": job.get("required_skills", []),
-                    "source": job.get("source", "Recruiter Job"),
+                    "source": job.get("source", "Custom Role"),
                 }
             )
-    elif include_db_jobs:
-        candidate_roles.extend(_load_active_db_jobs())
 
     for benchmark in ROLE_BENCHMARKS:
         candidate_roles.append(

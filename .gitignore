@@ -21,3 +21,6 @@ uploads/resumes/
 
 # Downloaded ML model artifacts
 models/all-MiniLM-L6-v2/
+
+# Local environment variables (API keys)
+.env

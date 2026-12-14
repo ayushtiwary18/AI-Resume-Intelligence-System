@@ -44,5 +44,5 @@ websockets==16.1.1
 sentence-transformers==6.3.0
 pdfplumber
 scikit-learn
-google-generativeai
+google-genai
 pytest

@@ -6,7 +6,6 @@ def clear_data():
     cursor = conn.cursor()
 
     # Delete dependent child tables first due to foreign key constraints
-    cursor.execute("DELETE FROM job_candidates")
     cursor.execute("DELETE FROM ats_analysis")
     cursor.execute("DELETE FROM extracted_resume_data")
 

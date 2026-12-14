@@ -3,14 +3,15 @@ import streamlit as st
 
 from ats.auto_matcher import evaluate_resume_without_jd
 from database.operations import get_all_resumes, get_extracted_data_by_resume_id
-from database.recruiter_operations import get_all_jobs
 from database.schema import create_tables
 from feature_engineering.profile_builder import build_candidate_profile
 from interview_prep.question_generator import (
     evaluate_practice_answer,
+    evaluate_practice_answer_with_ai,
     generate_ai_interview_prep,
     generate_interview_prep,
 )
+from ml_models.gemini_config import render_gemini_sidebar
 from preprocessing.cleaner import clean_text
 from resume_parser.education_extractor import extract_education
 from resume_parser.experience_extractor import extract_experience
@@ -32,18 +33,12 @@ st.caption(
     "interview questions based on your resume and optional job description."
 )
 
-with st.sidebar:
-    st.subheader("AI Interview Coach")
-    use_ai_prep = st.checkbox(
-        "Enable AI Interview Coach (Gemini)",
-        value=False,
-        help="Uses Gemini when a key is configured; otherwise uses deterministic local questions.",
-    )
-    gemini_api_key = st.text_input(
-        "Gemini API Key (optional)",
-        value=os.getenv("GEMINI_API_KEY", ""),
-        type="password",
-    )
+use_ai_prep, gemini_api_key = render_gemini_sidebar(
+    toggle_label="Enable AI Interview Coach (Gemini)",
+    toggle_key="enable_ai_interview_prep",
+    help_text="Uses Gemini when a key is configured; otherwise uses deterministic local questions.",
+    section_title="AI Interview Coach",
+)
 
 resumes = get_all_resumes()
 if not resumes:
@@ -106,7 +101,6 @@ prep_source = st.radio(
     options=[
         "Resume Only (Auto-detect best-fit role)",
         "Paste a Job Description",
-        "Select Active Recruiter Job",
     ],
     horizontal=True,
 )
@@ -120,19 +114,6 @@ if prep_source == "Paste a Job Description":
         height=180,
         placeholder="Paste the job description you are interviewing for...",
     )
-elif prep_source == "Select Active Recruiter Job":
-    active_jobs = get_all_jobs(status="Active")
-    if active_jobs:
-        job_id = st.selectbox(
-            "Select Job Opening",
-            options=[j["job_id"] for j in active_jobs],
-            format_func=lambda jid: next(j["title"] for j in active_jobs if j["job_id"] == jid),
-        )
-        chosen_job = next(j for j in active_jobs if j["job_id"] == job_id)
-        target_role_title = chosen_job["title"]
-        target_jd = f"{chosen_job['title']}\n{chosen_job['description']}\n{chosen_job['required_skills']}"
-    else:
-        st.info("No active recruiter jobs found; falling back to auto-detected role.")
 
 if not target_jd.strip():
     auto_result = evaluate_resume_without_jd(
@@ -192,6 +173,22 @@ def _render_question_section(section_title, questions, section_key):
                 st.metric("Practice Answer Readiness", f"{eval_result['score']}/100")
                 for tip in eval_result["feedback"]:
                     st.write("•", tip)
+
+                if use_ai_prep and st.button(
+                    "Get Gemini Feedback on This Answer",
+                    key=f"ai_fb_{selected_resume_id}_{section_key}_{idx}",
+                ):
+                    with st.spinner("Reviewing your answer with Gemini..."):
+                        ai_fb = evaluate_practice_answer_with_ai(
+                            q["question"],
+                            user_answer,
+                            expected_points=q["talking_points"],
+                            api_key=gemini_api_key,
+                        )
+                    if ai_fb["source"] == "gemini":
+                        st.markdown(ai_fb["ai_text"])
+                    else:
+                        st.warning(ai_fb["error"])
 
 
 _render_question_section("1. Technical Questions (Your Skills)", prep["technical_questions"], "tech")

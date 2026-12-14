@@ -18,7 +18,7 @@ class TestAutoMatcher(unittest.TestCase):
         self.assertNotIn("Built forecasting pipelines", excerpt)
 
     def test_empty_resume_returns_zero_auto_ats_score(self):
-        result = evaluate_resume_without_jd("", {}, include_db_jobs=False)
+        result = evaluate_resume_without_jd("", {})
 
         self.assertEqual(result["overall_auto_ats_score"], 0.0)
         self.assertEqual(result["readiness_score"], 0)
@@ -46,7 +46,7 @@ class TestAutoMatcher(unittest.TestCase):
                 "title": "Senior Frontend Architect",
                 "description": "TypeScript React CSS frontend architecture.",
                 "required_skills": ["typescript", "react", "css"],
-                "source": "Recruiter Job",
+                "source": "Custom Role",
             }
         ]
 
@@ -54,7 +54,6 @@ class TestAutoMatcher(unittest.TestCase):
             resume_text=resume_text,
             candidate_profile=profile,
             custom_jobs=custom_jobs,
-            include_db_jobs=False,
         )
 
         self.assertGreater(result["overall_auto_ats_score"], 50.0)

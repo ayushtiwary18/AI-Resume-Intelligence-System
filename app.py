@@ -42,6 +42,7 @@ from ats.skill_normalizer import normalize_skills
 from ats.skill_taxonomy import categorize_skills
 from feature_engineering.profile_builder import build_candidate_profile
 from ml_models.semantic_model import calculate_ml_similarity
+from ml_models.gemini_config import render_gemini_sidebar
 from database.schema import create_tables
 
 st.set_page_config(
@@ -51,19 +52,12 @@ st.set_page_config(
 create_tables()
 st.title("AI Resume Intelligence System")
 
-with st.sidebar:
-    st.subheader("AI Coaching Settings")
-    use_ai_suggestions = st.checkbox(
-        "Enable AI Rewrite Suggestions (Gemini)",
-        value=False,
-        help="Uses Gemini when a key is configured; otherwise falls back to local deterministic suggestions."
-    )
-    gemini_api_key = st.text_input(
-        "Gemini API Key (optional)",
-        value=os.getenv("GEMINI_API_KEY", ""),
-        type="password",
-        help="Leave blank to use local deterministic resume improvement suggestions."
-    )
+use_ai_suggestions, gemini_api_key = render_gemini_sidebar(
+    toggle_label="Enable AI Rewrite Suggestions (Gemini)",
+    toggle_key="enable_ai_resume_rewrites",
+    help_text="Uses Gemini when a key is configured; otherwise falls back to local deterministic suggestions.",
+    section_title="AI Coaching Settings",
+)
 
 if "active_resume_id" not in st.session_state:
     st.session_state.active_resume_id = None
@@ -621,7 +615,7 @@ if active_resume_id is not None:
 
                 st.caption(
                     "Evaluates your resume readiness and automatically matches your "
-                    "summary and skills against related benchmark roles and active jobs."
+                    "summary and skills against related benchmark job roles."
                 )
 
                 if st.button("Run Auto-ATS Evaluation"):
@@ -655,7 +649,7 @@ if active_resume_id is not None:
                         st.markdown("**Detected Resume Summary / Opening Focus**")
                         st.write(auto_result["resume_summary_excerpt"])
 
-                    st.subheader("Top Matching Roles & Related Jobs")
+                    st.subheader("Top Matching Roles")
 
                     for rank, role in enumerate(auto_result["top_matches"], start=1):
                         with st.expander(
