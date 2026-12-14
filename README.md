@@ -59,3 +59,24 @@ streamlit run app.py
 ```bash
 pytest -v
 ```
+
+## Project Structure
+
+```text
+AI-Resume-Intelligence-System/
+├── app.py                     # Main Streamlit app (Resume Upload, Readiness Audit, Two-Mode ATS)
+├── pages/
+│   └── 2_Interview_Prep.py    # Interview Preparation Coach page
+├── resume_parser/             # PDF extraction, hashing, contact, skill, education & experience parsers
+├── preprocessing/             # Text normalization and cleanup
+├── feature_engineering/       # Candidate profile builder
+├── ats/                       # ATS scoring, Auto-ATS role matching, skill gaps, TF-IDF & resume improver
+├── interview_prep/            # Interview question generation & answer rubric feedback
+├── ml_models/                 # MiniLM semantic similarity & Gemini configuration/helper
+├── database/                  # SQLite connection, schema & CRUD operations
+├── experiments/               # Offline TF-IDF vs MiniLM evaluation scripts
+├── tests/                     # Unit tests organized by module
+├── pytest.ini
+├── requirements.txt
+└── .env.example
+```
