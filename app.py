@@ -619,7 +619,7 @@ with tab_improvements:
         st.success("Your resume structure looks solid — no major structural issues found.")
 
     st.markdown("#### Suggested Resume Summary Draft")
-    st.code(plan["suggested_summary"], language=None)
+    st.code(plan["suggested_summary"], language=None, wrap_lines=True)
 
     if use_ai_suggestions:
         st.divider()

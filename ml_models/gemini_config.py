@@ -1,9 +1,11 @@
 import os
+import time
 from pathlib import Path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+FALLBACK_GEMINI_MODELS = ("gemini-3.5-flash", "gemini-3.1-flash-lite")
 
 
 def load_env_file(env_path=None):
@@ -42,6 +44,22 @@ def get_gemini_api_key(explicit_key=None, env_path=None):
     return (os.getenv("GEMINI_API_KEY") or "").strip()
 
 
+def _is_retryable_gemini_error(error):
+    """Return True for transient capacity, rate-limit, or model availability errors."""
+    msg = str(error).upper()
+    retryable_markers = (
+        "503",
+        "429",
+        "404",
+        "UNAVAILABLE",
+        "HIGH DEMAND",
+        "RESOURCE_EXHAUSTED",
+        "NOT_FOUND",
+        "OVERLOADED",
+    )
+    return any(marker in msg for marker in retryable_markers)
+
+
 def generate_gemini_text(
     prompt,
     api_key=None,
@@ -50,7 +68,8 @@ def generate_gemini_text(
 ):
     """
     Call Gemini with a prompt and return a uniform status dictionary,
-    falling back cleanly when no API key is configured or on failure.
+    retrying across fallback models on transient 503/429 spikes and
+    falling back cleanly to deterministic output when unavailable.
     """
     resolved_key = get_gemini_api_key(api_key)
 
@@ -61,55 +80,66 @@ def generate_gemini_text(
             "error": f"No GEMINI_API_KEY provided. {fallback_message}",
         }
 
+    candidate_models = list(dict.fromkeys([model_name, *FALLBACK_GEMINI_MODELS]))
+    last_error = None
+
     try:
         from google import genai
 
         client = genai.Client(api_key=resolved_key)
-        response = client.models.generate_content(
-            model=model_name,
-            contents=prompt,
-        )
-        text = getattr(response, "text", None)
+        for idx, candidate_model in enumerate(candidate_models):
+            try:
+                response = client.models.generate_content(
+                    model=candidate_model,
+                    contents=prompt,
+                )
+                text = getattr(response, "text", None)
+                if text and text.strip():
+                    return {
+                        "source": "gemini",
+                        "ai_text": text.strip(),
+                        "error": None,
+                    }
+                last_error = RuntimeError("Gemini returned an empty response")
+            except Exception as error:
+                last_error = error
+                if not _is_retryable_gemini_error(error) or idx == len(candidate_models) - 1:
+                    break
+                time.sleep(0.6)
 
     except ImportError:
         try:
             import google.generativeai as legacy_genai
 
             legacy_genai.configure(api_key=resolved_key)
-            model = legacy_genai.GenerativeModel(model_name)
-            response = model.generate_content(prompt)
-            text = getattr(response, "text", None)
+            for idx, candidate_model in enumerate(candidate_models):
+                try:
+                    model = legacy_genai.GenerativeModel(candidate_model)
+                    response = model.generate_content(prompt)
+                    text = getattr(response, "text", None)
+                    if text and text.strip():
+                        return {
+                            "source": "gemini",
+                            "ai_text": text.strip(),
+                            "error": None,
+                        }
+                    last_error = RuntimeError("Gemini returned an empty response")
+                except Exception as error:
+                    last_error = error
+                    if not _is_retryable_gemini_error(error) or idx == len(candidate_models) - 1:
+                        break
+                    time.sleep(0.6)
         except ImportError:
             return {
                 "source": "deterministic",
                 "ai_text": None,
                 "error": f"google-genai package is not installed. {fallback_message}",
             }
-        except Exception as error:
-            return {
-                "source": "deterministic",
-                "ai_text": None,
-                "error": f"Gemini request failed ({error}). {fallback_message}",
-            }
-
-    except Exception as error:
-        return {
-            "source": "deterministic",
-            "ai_text": None,
-            "error": f"Gemini request failed ({error}). {fallback_message}",
-        }
-
-    if not text or not text.strip():
-        return {
-            "source": "deterministic",
-            "ai_text": None,
-            "error": f"Gemini returned an empty response. {fallback_message}",
-        }
 
     return {
-        "source": "gemini",
-        "ai_text": text.strip(),
-        "error": None,
+        "source": "deterministic",
+        "ai_text": None,
+        "error": f"Gemini request failed ({last_error}). {fallback_message}",
     }
 
 
@@ -117,56 +147,55 @@ def render_gemini_sidebar(
     toggle_label,
     toggle_key,
     help_text,
-    section_title="Gemini AI Assistance",
+    section_title="AI Settings",
 ):
     """
-    Render shared Gemini API key settings and connection check in the Streamlit
-    sidebar, keeping the key synced across multipage navigation.
+    Render compact, collapsed Gemini API settings in the Streamlit sidebar
+    so the workspace stays clean while keeping the key synced across pages.
     """
     import streamlit as st
 
     if "gemini_api_key" not in st.session_state:
         st.session_state["gemini_api_key"] = get_gemini_api_key()
 
+    current_key = (st.session_state["gemini_api_key"] or "").strip()
+    has_key = bool(current_key and current_key != "your_gemini_api_key_here")
+    expander_label = (
+        f"⚙️ {section_title} · Connected"
+        if has_key
+        else f"⚙️ {section_title} · Offline"
+    )
+
     with st.sidebar:
-        st.subheader(section_title)
-
-        enabled = st.checkbox(
-            toggle_label,
-            value=bool(st.session_state["gemini_api_key"]),
-            key=toggle_key,
-            help=help_text,
-        )
-
-        api_key = st.text_input(
-            "Gemini API Key",
-            key="gemini_api_key",
-            type="password",
-            placeholder="AQ... or AIza...",
-            help="Stored only for this session unless saved in a local .env file.",
-        )
-
-        if api_key.strip() and api_key.strip() != "your_gemini_api_key_here":
-            st.caption("Status: API key configured.")
-        else:
-            st.caption("Status: Offline deterministic mode (no API key).")
-
-        if st.button("Test Gemini Key", key=f"test_gemini_{toggle_key}"):
-            check = generate_gemini_text(
-                "Reply with exactly: OK",
-                api_key=api_key,
+        with st.expander(expander_label, expanded=False):
+            enabled = st.checkbox(
+                toggle_label,
+                value=has_key,
+                key=toggle_key,
+                help=help_text,
             )
-            if check["source"] == "gemini":
-                st.success("Gemini API connected successfully!")
-            else:
-                st.error(check["error"])
 
-        with st.expander("How to get a free Gemini API key"):
-            st.markdown(
-                "1. Open [Google AI Studio](https://aistudio.google.com/apikey) and sign in with Google.\n"
-                "2. Click **Create API key** and copy it.\n"
-                "3. Either paste it above, or copy `.env.example` to `.env` in the project root and set:\n"
-                "   `GEMINI_API_KEY=your_key_here`"
+            api_key = st.text_input(
+                "Gemini API Key",
+                key="gemini_api_key",
+                type="password",
+                placeholder="AQ... or AIza...",
+                help="Loaded from .env automatically when configured.",
+            )
+
+            if st.button("Test Gemini Key", key=f"test_gemini_{toggle_key}", use_container_width=True):
+                check = generate_gemini_text(
+                    "Reply with exactly: OK",
+                    api_key=api_key,
+                )
+                if check["source"] == "gemini":
+                    st.success("Gemini API connected!")
+                else:
+                    st.error(check["error"])
+
+            st.caption(
+                "Get a free key at [Google AI Studio](https://aistudio.google.com/apikey) "
+                "or set `GEMINI_API_KEY` in `.env`."
             )
 
     return enabled, api_key

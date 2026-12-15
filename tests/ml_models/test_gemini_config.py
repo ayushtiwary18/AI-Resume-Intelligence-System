@@ -56,6 +56,29 @@ class TestGeminiConfig(unittest.TestCase):
         self.assertIsNone(result["error"])
         mock_genai.Client.assert_called_once_with(api_key="AQ.FakeKey123")
 
+    def test_generate_gemini_text_falls_back_to_secondary_model_on_503(self):
+        mock_response = MagicMock()
+        mock_response.text = "Fallback model succeeded"
+        mock_client = MagicMock()
+        mock_client.models.generate_content.side_effect = [
+            RuntimeError("503 UNAVAILABLE. high demand"),
+            mock_response,
+        ]
+        mock_genai = MagicMock()
+        mock_genai.Client.return_value = mock_client
+        mock_google = MagicMock()
+        mock_google.genai = mock_genai
+
+        with patch.dict(
+            "sys.modules",
+            {"google": mock_google, "google.genai": mock_genai},
+        ), patch("ml_models.gemini_config.time.sleep"):
+            result = generate_gemini_text("Hello", api_key="AQ.FakeKey123")
+
+        self.assertEqual(result["source"], "gemini")
+        self.assertEqual(result["ai_text"], "Fallback model succeeded")
+        self.assertEqual(mock_client.models.generate_content.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
