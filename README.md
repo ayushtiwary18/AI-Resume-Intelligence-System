@@ -65,6 +65,10 @@ pytest -v
 ```text
 AI-Resume-Intelligence-System/
 ├── app.py                     # Main Streamlit app (Resume Upload, Readiness Audit, Two-Mode ATS)
+├── .streamlit/
+│   └── config.toml            # Streamlit light-slate & royal-blue theme
+├── ui/
+│   └── components.py          # Shared CSS, hero banner, skill chips, and priority cards
 ├── pages/
 │   └── 2_Interview_Prep.py    # Interview Preparation Coach page
 ├── resume_parser/             # PDF extraction, hashing, contact, skill, education & experience parsers

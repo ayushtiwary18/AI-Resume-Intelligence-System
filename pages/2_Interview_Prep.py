@@ -18,20 +18,66 @@ from resume_parser.experience_extractor import extract_experience
 from resume_parser.extractor import extract_text
 from resume_parser.info_extractor import extract_email, extract_name, extract_phone
 from resume_parser.skill_extractor import extract_skills
+from ui.components import (
+    inject_custom_css,
+    render_hero,
+    render_sidebar_navigation,
+    render_skill_chips,
+)
 
 
 st.set_page_config(
-    page_title="Interview Preparation",
+    page_title="Interview Prep Coach",
+    page_icon="🎤",
     layout="wide",
 )
 
 create_tables()
+inject_custom_css()
 
-st.title("Interview Preparation Coach")
-st.caption(
-    "Prepare targeted technical, project deep-dive, skill-gap, and behavioral "
-    "interview questions based on your resume and optional job description."
-)
+if "ai_prep_by_resume" not in st.session_state:
+    st.session_state.ai_prep_by_resume = {}
+
+
+@st.cache_data(show_spinner=False)
+def _cached_extract_text(resume_id, file_path):
+    """Extract PDF text once per stored resume ID and file path."""
+    return extract_text(file_path)
+
+
+render_sidebar_navigation()
+
+resumes = get_all_resumes()
+if not resumes:
+    use_ai_prep, gemini_api_key = render_gemini_sidebar(
+        toggle_label="Enable AI Interview Coach (Gemini)",
+        toggle_key="enable_ai_interview_prep",
+        help_text="Uses Gemini when a key is configured; otherwise uses deterministic local questions.",
+        section_title="AI Interview Coach",
+    )
+    render_hero(
+        "Interview Preparation Coach",
+        "Practice tailored technical, project deep-dive, skill-gap, and behavioral questions grounded in your resume.",
+        badge_text="No resume uploaded yet",
+    )
+    st.info("Upload a resume in **ATS Analyzer & Resume Coach** (sidebar) first to generate interview prep.")
+    st.stop()
+
+with st.sidebar:
+    st.markdown("### Active Resume")
+    resume_map = {r["resume_id"]: r for r in resumes}
+    resume_ids = list(resume_map.keys())
+    default_id = st.session_state.get("active_resume_id")
+    default_index = resume_ids.index(default_id) if default_id in resume_ids else 0
+
+    selected_resume_id = st.selectbox(
+        "Select Resume",
+        options=resume_ids,
+        index=default_index,
+        format_func=lambda rid: f"{resume_map[rid]['original_filename']} (ID: {rid})",
+    )
+    st.session_state.active_resume_id = selected_resume_id
+    st.divider()
 
 use_ai_prep, gemini_api_key = render_gemini_sidebar(
     toggle_label="Enable AI Interview Coach (Gemini)",
@@ -40,34 +86,14 @@ use_ai_prep, gemini_api_key = render_gemini_sidebar(
     section_title="AI Interview Coach",
 )
 
-resumes = get_all_resumes()
-if not resumes:
-    st.info("Upload a resume on the main page first to generate interview prep.")
-    st.stop()
-
-resume_ids = [r["resume_id"] for r in resumes]
-default_id = st.session_state.get("active_resume_id")
-default_index = resume_ids.index(default_id) if default_id in resume_ids else 0
-
-selected_resume_id = st.selectbox(
-    "Select Resume",
-    options=resume_ids,
-    index=default_index,
-    format_func=lambda rid: next(
-        f"{r['original_filename']} (ID: {r['resume_id']})"
-        for r in resumes
-        if r["resume_id"] == rid
-    ),
-)
-
-selected_resume = next(r for r in resumes if r["resume_id"] == selected_resume_id)
+selected_resume = resume_map[selected_resume_id]
 file_path = selected_resume["file_path"]
 
 if not os.path.exists(file_path):
     st.error("Stored resume file not found on disk.")
     st.stop()
 
-resume_text = extract_text(file_path)
+resume_text = _cached_extract_text(selected_resume_id, file_path)
 cleaned_text = clean_text(resume_text)
 extracted_data = get_extracted_data_by_resume_id(selected_resume_id)
 
@@ -95,9 +121,16 @@ candidate_profile = build_candidate_profile(
     experience=experience,
 )
 
-st.subheader("Preparation Mode")
+# --- Hero & Preparation Mode ---
+candidate_label = candidate_profile["name"] or selected_resume["original_filename"]
+render_hero(
+    "Interview Preparation Coach",
+    "Practice targeted technical, skill-gap, resume deep-dive, and behavioral STAR questions.",
+    badge_text=f"Candidate: {candidate_label}  •  Resume: {selected_resume['original_filename']}",
+)
+
 prep_source = st.radio(
-    "Choose what to tailor your interview prep against:",
+    "Preparation Mode",
     options=[
         "Resume Only (Auto-detect best-fit role)",
         "Paste a Job Description",
@@ -110,8 +143,8 @@ target_role_title = None
 
 if prep_source == "Paste a Job Description":
     target_jd = st.text_area(
-        "Job Description (optional)",
-        height=180,
+        "Target Job Description",
+        height=170,
         placeholder="Paste the job description you are interviewing for...",
     )
 
@@ -124,7 +157,7 @@ if not target_jd.strip():
     if auto_result["best_match"]:
         target_role_title = auto_result["best_match"]["title"]
         st.info(
-            f"Tailoring interview prep to your closest inferred role: **{target_role_title}** "
+            f"Auto-tailoring prep to your closest role: **{target_role_title}** "
             f"(Hybrid Match: {auto_result['best_match']['hybrid_score']}%)"
         )
 
@@ -135,78 +168,132 @@ prep = generate_interview_prep(
     role_title=target_role_title,
 )
 
-col1, col2 = st.columns(2)
-with col1:
-    st.markdown("**Focus Skills (On Your Resume)**")
-    st.write(", ".join(s.title() for s in prep["focus_skills"]) or "None detected")
-with col2:
-    st.markdown("**Gap Skills (Prepare Concepts)**")
-    st.write(", ".join(s.title() for s in prep["gap_skills"]) or "None")
+skill_col1, skill_col2 = st.columns(2)
+with skill_col1:
+    with st.container(border=True):
+        st.markdown(f"**Focus Skills (Your Strengths — {len(prep['focus_skills'])})**")
+        render_skill_chips(
+            prep["focus_skills"],
+            variant="matched",
+            empty_message="No recognized resume skills detected.",
+        )
+with skill_col2:
+    with st.container(border=True):
+        st.markdown(f"**Gap Skills (Concepts to Prepare — {len(prep['gap_skills'])})**")
+        render_skill_chips(
+            prep["gap_skills"],
+            variant="missing",
+            empty_message="No skill gaps identified.",
+        )
 
 
-def _render_question_section(section_title, questions, section_key):
-    st.subheader(section_title)
+def _render_question_list(questions, section_key, empty_text):
     if not questions:
-        st.info("No questions needed for this section.")
+        st.info(empty_text)
         return
 
     for idx, q in enumerate(questions):
-        with st.expander(f"Q{idx + 1}: [{q['focus']}] {q['question']}", expanded=(idx == 0)):
+        with st.container(border=True):
+            st.markdown(f"**Q{idx + 1} · {q['focus']}**")
+            st.markdown(f"##### {q['question']}")
             st.caption(f"Why interviewers ask this: {q['why_asked']}")
-            st.markdown("**Key Talking Points:**")
-            for point in q["talking_points"]:
-                st.write("•", point)
 
-            answer_key = f"practice_{selected_resume_id}_{section_key}_{idx}"
-            user_answer = st.text_area(
-                "Draft your practice answer:",
-                key=answer_key,
-                height=100,
-                placeholder="Write a brief STAR or technical response to check coverage...",
-            )
-            if user_answer.strip():
-                eval_result = evaluate_practice_answer(
-                    q["question"],
-                    user_answer,
-                    expected_points=q["talking_points"],
+            with st.expander("Key Talking Points & Practice Box", expanded=(idx == 0)):
+                for point in q["talking_points"]:
+                    st.write("•", point)
+
+                answer_key = f"practice_{selected_resume_id}_{section_key}_{idx}"
+                user_answer = st.text_area(
+                    "Draft your practice answer:",
+                    key=answer_key,
+                    height=105,
+                    placeholder="Write a concise STAR or technical response to check coverage...",
                 )
-                st.metric("Practice Answer Readiness", f"{eval_result['score']}/100")
-                for tip in eval_result["feedback"]:
-                    st.write("•", tip)
+                if user_answer.strip():
+                    eval_result = evaluate_practice_answer(
+                        q["question"],
+                        user_answer,
+                        expected_points=q["talking_points"],
+                    )
+                    st.metric("Practice Answer Readiness", f"{eval_result['score']}/100")
+                    for tip in eval_result["feedback"]:
+                        st.write("•", tip)
 
-                if use_ai_prep and st.button(
-                    "Get Gemini Feedback on This Answer",
-                    key=f"ai_fb_{selected_resume_id}_{section_key}_{idx}",
-                ):
-                    with st.spinner("Reviewing your answer with Gemini..."):
-                        ai_fb = evaluate_practice_answer_with_ai(
-                            q["question"],
-                            user_answer,
-                            expected_points=q["talking_points"],
-                            api_key=gemini_api_key,
-                        )
-                    if ai_fb["source"] == "gemini":
-                        st.markdown(ai_fb["ai_text"])
-                    else:
-                        st.warning(ai_fb["error"])
+                    if use_ai_prep and st.button(
+                        "Get Gemini Feedback on This Answer",
+                        key=f"ai_fb_{selected_resume_id}_{section_key}_{idx}",
+                    ):
+                        with st.spinner("Reviewing your answer with Gemini..."):
+                            ai_fb = evaluate_practice_answer_with_ai(
+                                q["question"],
+                                user_answer,
+                                expected_points=q["talking_points"],
+                                api_key=gemini_api_key,
+                            )
+                        if ai_fb["source"] == "gemini":
+                            st.markdown(ai_fb["ai_text"])
+                        else:
+                            st.warning(ai_fb["error"])
 
 
-_render_question_section("1. Technical Questions (Your Skills)", prep["technical_questions"], "tech")
-_render_question_section("2. Skill-Gap Readiness Questions", prep["gap_questions"], "gap")
-_render_question_section("3. Resume & Project Deep-Dive", prep["resume_deep_dive"], "deep")
-_render_question_section("4. Behavioral & Role-Fit (STAR)", prep["behavioral_questions"], "behav")
+tab_tech, tab_gap, tab_deep, tab_behav, tab_ai = st.tabs(
+    [
+        f"💻 Technical ({len(prep['technical_questions'])})",
+        f"🧩 Skill Gaps ({len(prep['gap_questions'])})",
+        f"📌 Resume Deep-Dive ({len(prep['resume_deep_dive'])})",
+        f"🗣️ Behavioral STAR ({len(prep['behavioral_questions'])})",
+        "✨ AI Mock Guide",
+    ]
+)
 
-if use_ai_prep:
-    st.divider()
-    st.subheader("AI-Tailored Mock Interview Guide (Gemini)")
-    ai_prep = generate_ai_interview_prep(
-        resume_text=resume_text,
-        job_description=target_jd,
-        matched_skills=prep["focus_skills"],
-        missing_skills=prep["gap_skills"],
-        api_key=gemini_api_key,
+with tab_tech:
+    _render_question_list(
+        prep["technical_questions"],
+        "tech",
+        "Add technical skills to your resume to unlock targeted skill questions.",
     )
-    if ai_prep["source"] == "gemini":
-        st.markdown(ai_prep["ai_text"])
+
+with tab_gap:
+    _render_question_list(
+        prep["gap_questions"],
+        "gap",
+        "No missing JD skills detected — no gap-bridging questions needed.",
+    )
+
+with tab_deep:
+    _render_question_list(
+        prep["resume_deep_dive"],
+        "deep",
+        "Upload a detailed resume with projects or experience to generate deep-dive questions.",
+    )
+
+with tab_behav:
+    _render_question_list(
+        prep["behavioral_questions"],
+        "behav",
+        "No behavioral questions generated.",
+    )
+
+with tab_ai:
+    if not use_ai_prep:
+        st.info("Enable **AI Interview Coach (Gemini)** in the sidebar to generate a custom AI mock interview guide.")
     else:
-        st.warning(ai_prep["error"])
+        if st.button("Generate Custom AI Mock Interview Guide", type="primary", key=f"btn_ai_prep_{selected_resume_id}"):
+            with st.spinner("Generating tailored mock interview questions with Gemini..."):
+                st.session_state.ai_prep_by_resume[selected_resume_id] = (
+                    generate_ai_interview_prep(
+                        resume_text=resume_text,
+                        job_description=target_jd,
+                        matched_skills=prep["focus_skills"],
+                        missing_skills=prep["gap_skills"],
+                        api_key=gemini_api_key,
+                    )
+                )
+
+        ai_prep = st.session_state.ai_prep_by_resume.get(selected_resume_id)
+        if ai_prep:
+            if ai_prep["source"] == "gemini":
+                with st.container(border=True):
+                    st.markdown(ai_prep["ai_text"])
+            else:
+                st.warning(ai_prep["error"])
