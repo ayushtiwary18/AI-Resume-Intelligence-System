@@ -40,6 +40,13 @@ from resume_parser.extractor import extract_text
 from resume_parser.file_hash import calculate_file_hash
 from resume_parser.info_extractor import extract_email, extract_name, extract_phone
 from resume_parser.skill_extractor import extract_skills
+from ui.auth_ui import (
+    get_current_user_id,
+    init_auth_state,
+    is_authenticated_or_guest,
+    render_auth_gate,
+    render_sidebar_account,
+)
 from ui.components import (
     inject_custom_css,
     render_hero,
@@ -57,6 +64,13 @@ st.set_page_config(
 
 create_tables()
 inject_custom_css()
+init_auth_state()
+
+if not is_authenticated_or_guest():
+    render_auth_gate()
+    st.stop()
+
+current_user_id = get_current_user_id()
 
 if "active_resume_id" not in st.session_state:
     st.session_state.active_resume_id = None
@@ -74,14 +88,14 @@ def _cached_extract_text(resume_id, file_path):
     return extract_text(file_path)
 
 
-def _handle_upload(uploaded_file):
+def _handle_upload(uploaded_file, user_id):
     """Validate, deduplicate, save, and extract data for an uploaded PDF resume."""
     upload_folder = "uploads/resumes"
     os.makedirs(upload_folder, exist_ok=True)
 
     file_bytes = uploaded_file.getvalue()
     file_hash = calculate_file_hash(file_bytes)
-    existing_resume = get_resume_by_hash(file_hash)
+    existing_resume = get_resume_by_hash(file_hash, user_id=user_id)
     is_new_resume = existing_resume is None
 
     if existing_resume:
@@ -114,6 +128,7 @@ def _handle_upload(uploaded_file):
             unique_filename,
             file_path,
             file_hash,
+            user_id=user_id,
         )
         st.sidebar.success("Resume uploaded and saved!")
 
@@ -164,8 +179,9 @@ def _render_onboarding():
             )
 
 
-# --- Sidebar: Navigation, Resume Workspace, Gemini Settings ---
+# --- Sidebar: Navigation, Account, Resume Workspace, Gemini Settings ---
 render_sidebar_navigation()
+render_sidebar_account()
 
 with st.sidebar:
     st.markdown("### Resume Workspace")
@@ -175,12 +191,12 @@ with st.sidebar:
         key="sidebar_pdf_uploader",
     )
     if uploaded_file is not None:
-        upload_sig = f"{uploaded_file.name}:{uploaded_file.size}"
+        upload_sig = f"{current_user_id}:{uploaded_file.name}:{uploaded_file.size}"
         if st.session_state.get("last_processed_upload") != upload_sig:
             st.session_state["last_processed_upload"] = upload_sig
-            _handle_upload(uploaded_file)
+            _handle_upload(uploaded_file, current_user_id)
 
-stored_resumes = get_all_resumes()
+stored_resumes = get_all_resumes(user_id=current_user_id)
 
 if stored_resumes and st.session_state.active_resume_id is None:
     for candidate_resume in stored_resumes:
@@ -215,7 +231,7 @@ with st.sidebar:
                     st.error("File not found.")
         with sb_col2:
             if st.button("Delete", use_container_width=True):
-                if delete_resume(selected_resume_id):
+                if delete_resume(selected_resume_id, user_id=current_user_id):
                     if st.session_state.active_resume_id == selected_resume_id:
                         st.session_state.active_resume_id = None
                     st.session_state.ats_results_by_resume.pop(selected_resume_id, None)

@@ -18,6 +18,13 @@ from resume_parser.experience_extractor import extract_experience
 from resume_parser.extractor import extract_text
 from resume_parser.info_extractor import extract_email, extract_name, extract_phone
 from resume_parser.skill_extractor import extract_skills
+from ui.auth_ui import (
+    get_current_user_id,
+    init_auth_state,
+    is_authenticated_or_guest,
+    render_auth_gate,
+    render_sidebar_account,
+)
 from ui.components import (
     inject_custom_css,
     render_hero,
@@ -34,6 +41,13 @@ st.set_page_config(
 
 create_tables()
 inject_custom_css()
+init_auth_state()
+
+if not is_authenticated_or_guest():
+    render_auth_gate()
+    st.stop()
+
+current_user_id = get_current_user_id()
 
 if "ai_prep_by_resume" not in st.session_state:
     st.session_state.ai_prep_by_resume = {}
@@ -46,8 +60,9 @@ def _cached_extract_text(resume_id, file_path):
 
 
 render_sidebar_navigation()
+render_sidebar_account()
 
-resumes = get_all_resumes()
+resumes = get_all_resumes(user_id=current_user_id)
 if not resumes:
     use_ai_prep, gemini_api_key = render_gemini_sidebar(
         toggle_label="Enable AI Interview Coach (Gemini)",

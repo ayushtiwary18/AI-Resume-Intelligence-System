@@ -15,7 +15,7 @@ def clear_data():
     conn.commit()
     conn.close()
 
-    print("All resume data deleted successfully!")
+    print("All resume data deleted successfully! User accounts were preserved.")
 
 
 if __name__ == "__main__":
