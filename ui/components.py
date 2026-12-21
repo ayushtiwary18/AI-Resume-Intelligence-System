@@ -4,46 +4,185 @@ import streamlit as st
 
 CUSTOM_CSS = """
 <style>
+    /* Hide default Streamlit sidebar & header chrome for a true website layout */
+    [data-testid="stSidebar"],
+    [data-testid="collapsedControl"],
+    [data-testid="stSidebarCollapsedControl"] {
+        display: none !important;
+    }
+
+    header[data-testid="stHeader"] {
+        background: transparent !important;
+        height: 0.5rem !important;
+        min-height: 0.5rem !important;
+    }
+
     .block-container {
-        padding-top: 1.75rem;
+        padding-top: 0.9rem;
         padding-bottom: 2.5rem;
-        max-width: 1200px;
+        max-width: 1220px;
+    }
+
+    /* Top Website Navigation Bar */
+    .st-key-top_navbar {
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 14px;
+        padding: 0.55rem 1rem;
+        margin-bottom: 1.25rem;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+    }
+
+    .st-key-top_navbar [data-testid="stHorizontalBlock"] {
+        align-items: center;
+    }
+
+    .st-key-top_navbar .stButton button {
+        border-radius: 9px;
+        font-weight: 500;
+        font-size: 0.9rem;
+        padding: 0.42rem 0.78rem;
+        white-space: nowrap;
+    }
+
+    .st-key-top_navbar [data-testid="stPopover"] button {
+        border-radius: 999px;
+        border: 1px solid #CBD5E1;
+        background: #F8FAFC;
+        color: #0F172A;
+        font-weight: 600;
+        font-size: 0.86rem;
+        padding: 0.38rem 0.85rem;
+    }
+
+    .nav-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 1.12rem;
+        font-weight: 800;
+        letter-spacing: -0.025em;
+        color: #0F172A;
+        white-space: nowrap;
+        padding: 0.1rem 0;
+    }
+
+    .nav-brand-dot {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: linear-gradient(135deg, #1E3A8A 0%, #2563EB 100%);
+        color: #FFFFFF;
+        font-size: 0.85rem;
+        font-weight: 800;
+    }
+
+    .nav-brand-accent {
+        color: #2563EB;
+    }
+
+    /* Compact Resume Workspace Bar */
+    .st-key-resume_toolbar {
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 12px;
+        padding: 0.65rem 1rem;
+        margin-bottom: 1.1rem;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+    }
+
+    .st-key-resume_toolbar [data-testid="stHorizontalBlock"] {
+        align-items: center;
     }
 
     .hero-card {
-        background: linear-gradient(135deg, #1E3A8A 0%, #2563EB 60%, #0EA5E9 100%);
+        background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 48%, #2563EB 100%);
         color: #FFFFFF;
-        padding: 1.5rem 1.75rem;
-        border-radius: 14px;
-        margin-bottom: 1.25rem;
-        box-shadow: 0 8px 24px rgba(37, 99, 235, 0.16);
+        padding: 2rem 2.1rem;
+        border-radius: 16px;
+        margin-bottom: 1.4rem;
+        box-shadow: 0 12px 30px rgba(30, 58, 138, 0.18);
     }
 
     .hero-title {
-        font-size: 1.65rem;
-        font-weight: 700;
-        margin: 0 0 0.35rem 0;
-        letter-spacing: -0.02em;
+        font-size: 1.85rem;
+        font-weight: 800;
+        margin: 0 0 0.45rem 0;
+        letter-spacing: -0.025em;
         color: #FFFFFF;
     }
 
     .hero-subtitle {
-        font-size: 0.95rem;
+        font-size: 1rem;
         margin: 0;
         color: rgba(255, 255, 255, 0.9);
-        line-height: 1.45;
+        line-height: 1.5;
+        max-width: 760px;
     }
 
     .hero-badge {
         display: inline-block;
-        margin-top: 0.8rem;
-        background: rgba(255, 255, 255, 0.18);
+        margin-top: 0.9rem;
+        background: rgba(255, 255, 255, 0.16);
         border: 1px solid rgba(255, 255, 255, 0.28);
         color: #FFFFFF;
-        padding: 0.28rem 0.75rem;
+        padding: 0.3rem 0.8rem;
         border-radius: 999px;
         font-size: 0.82rem;
         font-weight: 500;
+    }
+
+    .feature-card {
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 14px;
+        padding: 1.25rem 1.3rem;
+        height: 100%;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+    }
+
+    .feature-icon {
+        font-size: 1.35rem;
+        margin-bottom: 0.45rem;
+    }
+
+    .feature-title {
+        font-size: 1.02rem;
+        font-weight: 700;
+        color: #0F172A;
+        margin: 0 0 0.35rem 0;
+    }
+
+    .feature-desc {
+        font-size: 0.9rem;
+        color: #475569;
+        margin: 0;
+        line-height: 1.5;
+    }
+
+    .step-strip {
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 14px;
+        padding: 1rem 1.25rem;
+        margin-top: 1rem;
+    }
+
+    .step-number {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        border-radius: 999px;
+        background: #DBEAFE;
+        color: #1D4ED8;
+        font-weight: 700;
+        font-size: 0.78rem;
+        margin-right: 0.4rem;
     }
 
     .section-card {
@@ -164,6 +303,15 @@ CUSTOM_CSS = """
         font-size: 0.82rem;
     }
 
+    .site-footer {
+        margin-top: 2.5rem;
+        padding-top: 1rem;
+        border-top: 1px solid #E2E8F0;
+        text-align: center;
+        color: #64748B;
+        font-size: 0.82rem;
+    }
+
     div[data-testid="stMetric"] {
         background: #FFFFFF;
         border: 1px solid #E2E8F0;
@@ -187,7 +335,7 @@ CUSTOM_CSS = """
 
 
 def inject_custom_css():
-    """Apply shared SaaS styling to the active Streamlit page."""
+    """Apply shared website styling to the active Streamlit page."""
     st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 
 
@@ -206,6 +354,20 @@ def render_hero(title, subtitle, badge_text=None):
             <div class="hero-title">{safe_title}</div>
             <p class="hero-subtitle">{safe_subtitle}</p>
             {badge_html}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_feature_card(icon, title, description):
+    """Render a polished feature card for the landing page."""
+    st.markdown(
+        f"""
+        <div class="feature-card">
+            <div class="feature-icon">{html.escape(icon)}</div>
+            <div class="feature-title">{html.escape(title)}</div>
+            <p class="feature-desc">{html.escape(description)}</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -266,9 +428,85 @@ def render_suggestion_card(item):
     )
 
 
-def render_sidebar_navigation():
-    """Render clean brand header in the sidebar above workspace controls."""
-    with st.sidebar:
-        st.markdown("### Resume AI Studio")
-        st.caption("ATS Scoring • Resume Coach • Interview Prep")
-        st.divider()
+def render_navbar(active_page, user=None, on_navigate=None, on_logout=None):
+    """
+    Render a full-width top navigation bar resembling a standard web app:
+    brand on the left, page links in the center, and Log In / Sign Up or
+    user account menu in the top-right corner.
+    """
+    def _nav(target):
+        if on_navigate:
+            on_navigate(target)
+        else:
+            st.session_state["nav_page"] = target
+            st.rerun()
+
+    nav_items = [
+        ("home", "Home"),
+        ("ats", "ATS Analyzer"),
+        ("coach", "Resume Coach"),
+        ("interview", "Interview Prep"),
+        ("history", "Profile & History"),
+    ]
+
+    with st.container(key="top_navbar"):
+        cols = st.columns([2.2, 0.95, 1.35, 1.35, 1.4, 1.55, 2.3], vertical_alignment="center")
+
+        with cols[0]:
+            st.markdown(
+                '<div class="nav-brand">'
+                '<span class="nav-brand-dot">R</span>'
+                '<span>Resume<span class="nav-brand-accent">AI</span></span>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+
+        for idx, (page_key, label) in enumerate(nav_items, start=1):
+            with cols[idx]:
+                is_active = active_page == page_key
+                if st.button(
+                    label,
+                    key=f"nav_btn_{page_key}",
+                    type="primary" if is_active else "tertiary",
+                    use_container_width=True,
+                ):
+                    _nav(page_key)
+
+        with cols[6]:
+            if user:
+                first_name = (user.get("name") or "Account").strip().split()[0]
+                with st.popover(f"👤 {first_name}", use_container_width=True):
+                    st.markdown(f"**{user['name']}**")
+                    st.caption(user["email"])
+                    st.divider()
+                    if st.button("Log Out", key="navbar_logout_btn", use_container_width=True):
+                        if on_logout:
+                            on_logout()
+            else:
+                b1, b2 = st.columns(2, gap="small")
+                with b1:
+                    if st.button(
+                        "Log In",
+                        key="navbar_login_btn",
+                        type="primary" if active_page == "login" else "secondary",
+                        use_container_width=True,
+                    ):
+                        _nav("login")
+                with b2:
+                    if st.button(
+                        "Sign Up",
+                        key="navbar_signup_btn",
+                        type="primary" if active_page != "login" else "secondary",
+                        use_container_width=True,
+                    ):
+                        _nav("signup")
+
+
+def render_footer():
+    """Render a subtle website footer."""
+    st.markdown(
+        '<div class="site-footer">'
+        'AI Resume Intelligence System · ATS Scoring, Resume Coaching &amp; Interview Prep'
+        '</div>',
+        unsafe_allow_html=True,
+    )

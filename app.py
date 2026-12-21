@@ -31,7 +31,7 @@ from database.operations import (
 )
 from database.schema import create_tables
 from feature_engineering.profile_builder import build_candidate_profile
-from ml_models.gemini_config import render_gemini_sidebar
+from ml_models.gemini_config import get_gemini_api_key
 from ml_models.semantic_model import calculate_ml_similarity
 from preprocessing.cleaner import clean_text
 from resume_parser.education_extractor import extract_education
@@ -41,36 +41,37 @@ from resume_parser.file_hash import calculate_file_hash
 from resume_parser.info_extractor import extract_email, extract_name, extract_phone
 from resume_parser.skill_extractor import extract_skills
 from ui.auth_ui import (
-    get_current_user_id,
+    clear_user_session,
+    get_current_user,
     init_auth_state,
-    is_authenticated_or_guest,
-    render_auth_gate,
-    render_sidebar_account,
+    render_auth_page,
+    show_login_dialog,
 )
 from ui.components import (
     inject_custom_css,
+    render_feature_card,
+    render_footer,
     render_hero,
-    render_sidebar_navigation,
+    render_navbar,
     render_skill_chips,
     render_suggestion_card,
+)
+from ui.interview_prep_view import (
+    render_interview_prep_preview,
+    render_interview_prep_view,
 )
 
 
 st.set_page_config(
-    page_title="AI Resume Intelligence System",
+    page_title="ResumeAI — AI Resume Intelligence System",
     page_icon="📄",
     layout="wide",
+    initial_sidebar_state="collapsed",
 )
 
 create_tables()
 inject_custom_css()
 init_auth_state()
-
-if not is_authenticated_or_guest():
-    render_auth_gate()
-    st.stop()
-
-current_user_id = get_current_user_id()
 
 if "active_resume_id" not in st.session_state:
     st.session_state.active_resume_id = None
@@ -80,12 +81,32 @@ if "auto_results_by_resume" not in st.session_state:
     st.session_state.auto_results_by_resume = {}
 if "ai_rewrite_by_resume" not in st.session_state:
     st.session_state.ai_rewrite_by_resume = {}
+if "ai_prep_by_resume" not in st.session_state:
+    st.session_state.ai_prep_by_resume = {}
+
+PROTECTED_PAGES = {
+    "ats": "ATS Analyzer",
+    "coach": "Resume Coach",
+    "interview": "Interview Prep",
+    "history": "Profile & History",
+}
 
 
 @st.cache_data(show_spinner=False)
 def _cached_extract_text(resume_id, file_path):
     """Extract PDF text once per stored resume ID and file path."""
     return extract_text(file_path)
+
+
+def _navigate(target_page):
+    """Navigate cleanly between website pages."""
+    st.session_state["nav_page"] = target_page
+    st.rerun()
+
+
+def _prompt_login(message, target_page):
+    """Open the modal login dialog and remember which page to return to."""
+    show_login_dialog(message=message, target_page=target_page)
 
 
 def _handle_upload(uploaded_file, user_id):
@@ -101,7 +122,7 @@ def _handle_upload(uploaded_file, user_id):
     if existing_resume:
         resume_id = existing_resume["resume_id"]
         file_path = existing_resume["file_path"]
-        st.sidebar.info("This resume is already stored; activated existing record.")
+        st.toast("Resume already exists — activated your stored copy.")
     else:
         unique_filename = f"{uuid.uuid4()}.pdf"
         file_path = os.path.join(upload_folder, unique_filename)
@@ -113,13 +134,13 @@ def _handle_upload(uploaded_file, user_id):
     except Exception as error:
         if is_new_resume and os.path.exists(file_path):
             os.remove(file_path)
-        st.sidebar.error(f"Unable to process PDF: {error}")
+        st.error(f"Unable to process PDF: {error}")
         return
 
     if not resume_text or not resume_text.strip():
         if is_new_resume and os.path.exists(file_path):
             os.remove(file_path)
-        st.sidebar.error("No readable text found. Please upload a text-based PDF.")
+        st.error("No readable text found. Please upload a text-based PDF.")
         return
 
     if is_new_resume:
@@ -130,7 +151,7 @@ def _handle_upload(uploaded_file, user_id):
             file_hash,
             user_id=user_id,
         )
-        st.sidebar.success("Resume uploaded and saved!")
+        st.toast("Resume uploaded and analyzed!")
 
     st.session_state.active_resume_id = resume_id
 
@@ -147,197 +168,189 @@ def _handle_upload(uploaded_file, user_id):
         )
 
 
-def _render_onboarding():
-    """Render an inviting empty state when no resumes are stored yet."""
-    render_hero(
-        "AI Resume Intelligence System",
-        "Check your ATS score with or without a job description, get prioritized resume edits, and prepare for interviews.",
-        badge_text="Upload a PDF resume in the sidebar to begin",
+def _load_active_context(user_id):
+    """Load stored resumes and parsed profile for the active resume."""
+    stored_resumes = get_all_resumes(user_id=user_id)
+    if stored_resumes and st.session_state.active_resume_id is None:
+        for candidate_resume in stored_resumes:
+            if os.path.exists(candidate_resume["file_path"]):
+                st.session_state.active_resume_id = candidate_resume["resume_id"]
+                break
+
+    active_resume_id = st.session_state.active_resume_id
+    active_resume = next(
+        (r for r in stored_resumes if r["resume_id"] == active_resume_id),
+        None,
     )
+    if not active_resume:
+        return stored_resumes, None, None, None, None
 
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        with st.container(border=True):
-            st.markdown("#### 1. Two-Mode ATS Check")
-            st.write(
-                "Compare your resume against a pasted job description, or run "
-                "**Auto-ATS** using your summary and skills against benchmark roles."
-            )
-    with col2:
-        with st.container(border=True):
-            st.markdown("#### 2. Actionable Resume Fixes")
-            st.write(
-                "Audit missing sections, quantified metrics, weak phrases, and "
-                "high-priority skill gaps — with optional Gemini AI rewrites."
-            )
-    with col3:
-        with st.container(border=True):
-            st.markdown("#### 3. Interview Prep Coach")
-            st.write(
-                "Switch to **Interview Prep Coach** in the sidebar for targeted "
-                "technical, project deep-dive, and STAR behavioral practice."
-            )
+    file_path = active_resume["file_path"]
+    if not os.path.exists(file_path):
+        return stored_resumes, active_resume, "", "", None
 
+    resume_text = _cached_extract_text(active_resume_id, file_path)
+    cleaned_text = clean_text(resume_text)
+    extracted_data = get_extracted_data_by_resume_id(active_resume_id)
 
-# --- Sidebar: Navigation, Account, Resume Workspace, Gemini Settings ---
-render_sidebar_navigation()
-render_sidebar_account()
-
-with st.sidebar:
-    st.markdown("### Resume Workspace")
-    uploaded_file = st.file_uploader(
-        "Upload Resume (PDF)",
-        type=["pdf"],
-        key="sidebar_pdf_uploader",
-    )
-    if uploaded_file is not None:
-        upload_sig = f"{current_user_id}:{uploaded_file.name}:{uploaded_file.size}"
-        if st.session_state.get("last_processed_upload") != upload_sig:
-            st.session_state["last_processed_upload"] = upload_sig
-            _handle_upload(uploaded_file, current_user_id)
-
-stored_resumes = get_all_resumes(user_id=current_user_id)
-
-if stored_resumes and st.session_state.active_resume_id is None:
-    for candidate_resume in stored_resumes:
-        if os.path.exists(candidate_resume["file_path"]):
-            st.session_state.active_resume_id = candidate_resume["resume_id"]
-            break
-
-with st.sidebar:
-    if stored_resumes:
-        resume_map = {r["resume_id"]: r for r in stored_resumes}
-        resume_ids = list(resume_map.keys())
-        default_idx = (
-            resume_ids.index(st.session_state.active_resume_id)
-            if st.session_state.active_resume_id in resume_ids
-            else 0
-        )
-
-        selected_resume_id = st.selectbox(
-            "Stored Resumes",
-            options=resume_ids,
-            index=default_idx,
-            format_func=lambda rid: f"{resume_map[rid]['original_filename']} (ID: {rid})",
-        )
-
-        sb_col1, sb_col2 = st.columns(2)
-        with sb_col1:
-            if st.button("Activate", use_container_width=True):
-                if os.path.exists(resume_map[selected_resume_id]["file_path"]):
-                    st.session_state.active_resume_id = selected_resume_id
-                    st.rerun()
-                else:
-                    st.error("File not found.")
-        with sb_col2:
-            if st.button("Delete", use_container_width=True):
-                if delete_resume(selected_resume_id, user_id=current_user_id):
-                    if st.session_state.active_resume_id == selected_resume_id:
-                        st.session_state.active_resume_id = None
-                    st.session_state.ats_results_by_resume.pop(selected_resume_id, None)
-                    st.session_state.auto_results_by_resume.pop(selected_resume_id, None)
-                    st.session_state.ai_rewrite_by_resume.pop(selected_resume_id, None)
-                    st.rerun()
-                else:
-                    st.error("Delete failed.")
+    if extracted_data:
+        raw_skills = extracted_data["skills"].split(", ") if extracted_data["skills"] else []
+        raw_education = extracted_data["education"].split(", ") if extracted_data["education"] else []
+        raw_experience = extracted_data["experience"].split(", ") if extracted_data["experience"] else []
+        name = extracted_data["name"] or extract_name(resume_text)
+        email = extracted_data["email"] or extract_email(resume_text)
+        phone = extracted_data["phone"] or extract_phone(resume_text)
     else:
-        st.caption("No resumes stored yet.")
+        raw_skills = extract_skills(cleaned_text)
+        raw_education = extract_education(cleaned_text)
+        raw_experience = extract_experience(cleaned_text)
+        name = extract_name(resume_text)
+        email = extract_email(resume_text)
+        phone = extract_phone(resume_text)
 
-    st.divider()
+    candidate_profile = build_candidate_profile(
+        name=name,
+        email=email,
+        phone=phone,
+        skills=raw_skills,
+        education=raw_education,
+        experience=raw_experience,
+    )
+    return stored_resumes, active_resume, resume_text, cleaned_text, candidate_profile
 
-use_ai_suggestions, gemini_api_key = render_gemini_sidebar(
-    toggle_label="Enable AI Rewrite Suggestions (Gemini)",
-    toggle_key="enable_ai_resume_rewrites",
-    help_text="Uses Gemini when a key is configured; otherwise falls back to local deterministic suggestions.",
-    section_title="AI Coaching Settings",
-)
 
-# --- Main Workspace ---
-active_resume_id = st.session_state.active_resume_id
-active_resume = next(
-    (r for r in stored_resumes if r["resume_id"] == active_resume_id),
-    None,
-)
+def _render_resume_toolbar(stored_resumes, user_id):
+    """Render a compact horizontal resume selector / upload / delete bar."""
+    with st.container(key="resume_toolbar"):
+        cols = st.columns([1.2, 4.2, 1.4, 1.0], vertical_alignment="center")
+        with cols[0]:
+            st.markdown("**Active Resume**")
 
-if not active_resume:
-    _render_onboarding()
-    st.stop()
+        with cols[1]:
+            if stored_resumes:
+                resume_map = {r["resume_id"]: r for r in stored_resumes}
+                resume_ids = list(resume_map.keys())
+                default_idx = (
+                    resume_ids.index(st.session_state.active_resume_id)
+                    if st.session_state.active_resume_id in resume_ids
+                    else 0
+                )
+                picked_id = st.selectbox(
+                    "Active Resume",
+                    options=resume_ids,
+                    index=default_idx,
+                    format_func=lambda rid: f"{resume_map[rid]['original_filename']} (ID: {rid})",
+                    label_visibility="collapsed",
+                    key="toolbar_resume_select",
+                )
+                if picked_id != st.session_state.active_resume_id:
+                    st.session_state.active_resume_id = picked_id
+                    st.rerun()
+            else:
+                st.caption("No resumes uploaded yet — upload a PDF to get started.")
 
-active_file_path = active_resume["file_path"]
-if not os.path.exists(active_file_path):
-    st.error("Selected resume file is missing from disk. Please re-upload it.")
-    st.stop()
+        with cols[2]:
+            with st.popover("Upload PDF", use_container_width=True):
+                uploaded = st.file_uploader(
+                    "Choose a PDF resume",
+                    type=["pdf"],
+                    key="toolbar_pdf_uploader",
+                )
+                if uploaded is not None:
+                    upload_sig = f"{user_id}:{uploaded.name}:{uploaded.size}"
+                    if st.session_state.get("last_processed_upload") != upload_sig:
+                        st.session_state["last_processed_upload"] = upload_sig
+                        _handle_upload(uploaded, user_id)
+                        st.rerun()
 
-active_resume_text = _cached_extract_text(active_resume_id, active_file_path)
-if not active_resume_text or not active_resume_text.strip():
-    st.error("No readable text found in this PDF. It may be scanned.")
-    st.stop()
+        with cols[3]:
+            if st.button(
+                "Delete",
+                disabled=not bool(stored_resumes),
+                use_container_width=True,
+                key="toolbar_delete_btn",
+            ):
+                del_id = st.session_state.active_resume_id
+                if del_id and delete_resume(del_id, user_id=user_id):
+                    st.session_state.active_resume_id = None
+                    st.session_state.ats_results_by_resume.pop(del_id, None)
+                    st.session_state.auto_results_by_resume.pop(del_id, None)
+                    st.session_state.ai_rewrite_by_resume.pop(del_id, None)
+                    st.session_state.ai_prep_by_resume.pop(del_id, None)
+                    st.rerun()
 
-active_cleaned_text = clean_text(active_resume_text)
-extracted_data = get_extracted_data_by_resume_id(active_resume_id)
 
-if extracted_data:
-    raw_skills = extracted_data["skills"].split(", ") if extracted_data["skills"] else []
-    raw_education = extracted_data["education"].split(", ") if extracted_data["education"] else []
-    raw_experience = extracted_data["experience"].split(", ") if extracted_data["experience"] else []
-    active_name = extracted_data["name"] or extract_name(active_resume_text)
-    active_email = extracted_data["email"] or extract_email(active_resume_text)
-    active_phone = extracted_data["phone"] or extract_phone(active_resume_text)
-else:
-    raw_skills = extract_skills(active_cleaned_text)
-    raw_education = extract_education(active_cleaned_text)
-    raw_experience = extract_experience(active_cleaned_text)
-    active_name = extract_name(active_resume_text)
-    active_email = extract_email(active_resume_text)
-    active_phone = extract_phone(active_resume_text)
+def _render_home(user):
+    """Render the public website landing page."""
+    render_hero(
+        "Land more interviews with smarter ATS scoring.",
+        "Upload your resume once to check ATS compatibility with or without a job description, "
+        "get prioritized wording fixes, and practice tailored technical and behavioral interview questions.",
+        badge_text="ResumeAI · Private Account-Based Workspace",
+    )
 
-candidate_profile = build_candidate_profile(
-    name=active_name,
-    email=active_email,
-    phone=active_phone,
-    skills=raw_skills,
-    education=raw_education,
-    experience=raw_experience,
-)
+    f1, f2, f3 = st.columns(3)
+    with f1:
+        render_feature_card(
+            "🎯",
+            "Two-Mode ATS Scoring",
+            "Paste a target job description for exact weighted skill matching, or run Auto-ATS "
+            "using your resume summary and skills against benchmark roles.",
+        )
+    with f2:
+        render_feature_card(
+            "🛠️",
+            "Actionable Resume Coach",
+            "Spot missing standard sections, weak phrasing, unquantified bullets, and priority "
+            "keyword gaps — enhanced with optional Gemini AI rewrite coaching.",
+        )
+    with f3:
+        render_feature_card(
+            "🎤",
+            "Interview Prep Coach",
+            "Generate technical, skill-gap, resume deep-dive, and STAR behavioral questions "
+            "with instant practice-answer scoring and optional AI feedback.",
+        )
 
-active_name = candidate_profile["name"]
-active_email = candidate_profile["email"]
-active_phone = candidate_profile["phone"]
-active_skills = candidate_profile["skills"]
-active_education = candidate_profile["education"]
-active_experience = candidate_profile["experience"]
-resume_skill_categories = candidate_profile["skill_categories"]
+    st.markdown("<div style='height:1.25rem'></div>", unsafe_allow_html=True)
+    _, cta_col, _ = st.columns([2, 1.6, 2])
+    with cta_col:
+        if user:
+            if st.button("Open ATS Analyzer", type="primary", use_container_width=True, key="home_cta_open_ats"):
+                _navigate("ats")
+        else:
+            if st.button("Get Started Free", type="primary", use_container_width=True, key="home_cta_get_started"):
+                _navigate("signup")
 
-general_audit = audit_resume_structure(active_resume_text, candidate_profile)
-analysis_history = get_ats_analyses_by_resume_id(active_resume_id)
 
-# --- Hero & KPI Summary Strip ---
-candidate_label = active_name or active_resume["original_filename"]
-render_hero(
-    "AI Resume Intelligence System",
-    "Analyze ATS compatibility, fix resume weak spots, and practice tailored interview questions.",
-    badge_text=f"Active Candidate: {candidate_label}  •  File: {active_resume['original_filename']}",
-)
+def _render_upload_prompt():
+    """Render clean prompt inside protected tabs when logged-in user has no resume yet."""
+    with st.container(border=True):
+        st.markdown("### Upload your first resume")
+        st.write(
+            "Click **Upload PDF** in the toolbar above to parse your resume and unlock "
+            "ATS scoring, Resume Coach suggestions, and Interview Prep."
+        )
 
-kpi1, kpi2, kpi3, kpi4 = st.columns(4)
-kpi1.metric("Readiness Score", f"{general_audit['readiness_score']}/100")
-kpi2.metric("Detected Skills", len(active_skills))
-kpi3.metric("Education Signals", len(active_education))
-kpi4.metric("Saved ATS Runs", len(analysis_history))
 
-tab_matcher, tab_improvements, tab_profile, tab_history = st.tabs(
-    [
-        "🎯 ATS Matcher",
-        "🛠️ Resume Improvements",
-        "👤 Parsed Profile",
-        "📜 ATS History",
-    ]
-)
+def _render_ats_page(active_resume, resume_text, candidate_profile):
+    """Render the ATS Analyzer view (With JD and Auto-ATS Without JD)."""
+    active_resume_id = active_resume["resume_id"]
+    active_skills = candidate_profile["skills"]
+    active_education = candidate_profile["education"]
+    active_experience = candidate_profile["experience"]
 
-# ==============================================================================
-# TAB 1: ATS MATCHER (Two Modes: With JD vs. Auto-ATS Without JD)
-# ==============================================================================
-with tab_matcher:
+    general_audit = audit_resume_structure(resume_text, candidate_profile)
+    analysis_history = get_ats_analyses_by_resume_id(active_resume_id)
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Readiness Score", f"{general_audit['readiness_score']}/100")
+    k2.metric("Detected Skills", len(active_skills))
+    k3.metric("Education Signals", len(active_education))
+    k4.metric("Saved ATS Runs", len(analysis_history))
+
+    st.markdown("<div style='height:0.5rem'></div>", unsafe_allow_html=True)
+
     ats_mode = st.radio(
         "Evaluation Mode",
         options=[
@@ -350,14 +363,14 @@ with tab_matcher:
     if ats_mode == "Auto-ATS (Without Job Description)":
         st.caption(
             "Automatically evaluates your resume readiness and matches your summary "
-            "and skills against benchmark roles."
+            "and skills against benchmark job roles."
         )
 
         if st.button("Run Auto-ATS Evaluation", type="primary"):
             with st.spinner("Matching resume against benchmark roles..."):
                 st.session_state.auto_results_by_resume[active_resume_id] = (
                     evaluate_resume_without_jd(
-                        resume_text=active_resume_text,
+                        resume_text=resume_text,
                         candidate_profile=candidate_profile,
                     )
                 )
@@ -365,12 +378,11 @@ with tab_matcher:
         auto_result = st.session_state.auto_results_by_resume.get(active_resume_id)
         if auto_result:
             best_match = auto_result["best_match"]
-
-            acol1, acol2, acol3, acol4 = st.columns(4)
-            acol1.metric("Auto-ATS Overall", f"{auto_result['overall_auto_ats_score']}%")
-            acol2.metric("Resume Readiness", f"{auto_result['readiness_score']}/100")
-            acol3.metric("Best-Fit Role", best_match["title"] if best_match else "N/A")
-            acol4.metric(
+            a1, a2, a3, a4 = st.columns(4)
+            a1.metric("Auto-ATS Overall", f"{auto_result['overall_auto_ats_score']}%")
+            a2.metric("Resume Readiness", f"{auto_result['readiness_score']}/100")
+            a3.metric("Best-Fit Role", best_match["title"] if best_match else "N/A")
+            a4.metric(
                 "Best-Fit Hybrid Match",
                 f"{best_match['hybrid_score']}%" if best_match else "0%",
             )
@@ -386,10 +398,10 @@ with tab_matcher:
                     f"#{rank} {role['title']} ({role['source']}) — Hybrid Match: {role['hybrid_score']}%",
                     expanded=(rank == 1),
                 ):
-                    rcol1, rcol2, rcol3 = st.columns(3)
-                    rcol1.metric("Skill ATS Score", f"{role['ats_score']}%")
-                    rcol2.metric("TF-IDF Similarity", f"{role['semantic_similarity']}%")
-                    rcol3.metric("Hybrid Score", f"{role['hybrid_score']}%")
+                    r1, r2, r3 = st.columns(3)
+                    r1.metric("Skill ATS Score", f"{role['ats_score']}%")
+                    r2.metric("TF-IDF Similarity", f"{role['semantic_similarity']}%")
+                    r3.metric("Hybrid Score", f"{role['hybrid_score']}%")
 
                     c_match, c_miss = st.columns(2)
                     with c_match:
@@ -399,14 +411,11 @@ with tab_matcher:
                         st.markdown("**Missing Skills**")
                         render_skill_chips(role["missing_skills"], variant="missing")
 
-            st.info(
-                "Open the **Resume Improvements** tab for edits tailored to your best-fit role, "
-                "or switch to **Interview Prep Coach** in the sidebar."
-            )
+            st.info("Open **Resume Coach** in the top navbar for edits tailored to your best-fit role.")
     else:
         job_description = st.text_area(
             "Paste Job Description",
-            height=210,
+            height=200,
             placeholder=(
                 "Example: We are looking for a Data Scientist with Python, SQL, "
                 "Pandas, Scikit-learn, and Machine Learning experience..."
@@ -431,7 +440,7 @@ with tab_matcher:
                     else {}
                 )
                 relevant_resume_text = build_relevant_resume_text(
-                    active_resume_text,
+                    resume_text,
                     active_skills,
                     active_education,
                     active_experience,
@@ -466,7 +475,7 @@ with tab_matcher:
                         matched_skills,
                         missing_skills,
                     )
-                    status_msg = ("success", "New ATS analysis saved to database.")
+                    status_msg = ("success", "New ATS analysis saved to your account history.")
 
                 hybrid_score = calculate_hybrid_match_score(score, semantic_similarity)
                 skill_gap = analyze_skill_gap(active_skills, required_skills)
@@ -483,7 +492,7 @@ with tab_matcher:
                     ml_error = str(error)
 
                 improvement_plan = generate_improvement_plan(
-                    resume_text=active_resume_text,
+                    resume_text=resume_text,
                     candidate_profile=candidate_profile,
                     job_description=job_description,
                     ats_score=score,
@@ -579,10 +588,10 @@ with tab_matcher:
             for rec in jd_res["recommendations"]:
                 st.write("•", rec)
 
-# ==============================================================================
-# TAB 2: RESUME IMPROVEMENTS
-# ==============================================================================
-with tab_improvements:
+
+def _render_coach_page(active_resume, resume_text, candidate_profile, use_ai, gemini_key):
+    """Render the Resume Coach / Improvements page."""
+    active_resume_id = active_resume["resume_id"]
     active_jd_res = st.session_state.ats_results_by_resume.get(active_resume_id)
     active_auto_res = st.session_state.auto_results_by_resume.get(active_resume_id)
 
@@ -600,16 +609,20 @@ with tab_improvements:
         plan_missing = active_auto_res["best_match"]["missing_skills"]
     else:
         plan = generate_improvement_plan(
-            resume_text=active_resume_text,
+            resume_text=resume_text,
             candidate_profile=candidate_profile,
         )
-        plan_context = "General ATS readiness audit (run ATS Matcher for role-specific edits)"
+        plan_context = "General ATS readiness audit (run ATS Analyzer for role-specific edits)"
         plan_jd = None
-        plan_matched = active_skills
+        plan_matched = candidate_profile["skills"]
         plan_missing = []
 
     audit = plan["audit"]
-    st.caption(plan_context)
+    render_hero(
+        "Resume Coach & Improvement Plan",
+        plan_context,
+        badge_text=f"Readiness Score: {audit['readiness_score']}/100  •  {active_resume['original_filename']}",
+    )
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Readiness Score", f"{audit['readiness_score']}/100")
@@ -637,107 +650,276 @@ with tab_improvements:
     st.markdown("#### Suggested Resume Summary Draft")
     st.code(plan["suggested_summary"], language=None, wrap_lines=True)
 
-    if use_ai_suggestions:
-        st.divider()
-        st.markdown("#### Gemini AI Rewrite Coach")
-        if st.button("Generate AI Rewrite Suggestions", type="primary", key=f"btn_ai_rewrite_{active_resume_id}"):
-            with st.spinner("Generating tailored resume rewrites with Gemini..."):
-                st.session_state.ai_rewrite_by_resume[active_resume_id] = (
-                    generate_ai_resume_suggestions(
-                        resume_text=active_resume_text,
-                        job_description=plan_jd,
-                        matched_skills=plan_matched,
-                        missing_skills=plan_missing,
-                        audit_result=audit,
-                        api_key=gemini_api_key,
-                    )
+    st.divider()
+    st.markdown("#### Gemini AI Rewrite Coach")
+    if st.button("Generate AI Rewrite Suggestions", type="primary", key=f"btn_ai_rewrite_{active_resume_id}"):
+        with st.spinner("Generating tailored resume rewrites with Gemini..."):
+            st.session_state.ai_rewrite_by_resume[active_resume_id] = (
+                generate_ai_resume_suggestions(
+                    resume_text=resume_text,
+                    job_description=plan_jd,
+                    matched_skills=plan_matched,
+                    missing_skills=plan_missing,
+                    audit_result=audit,
+                    api_key=gemini_key,
+                )
+            )
+
+    ai_result = st.session_state.ai_rewrite_by_resume.get(active_resume_id)
+    if ai_result:
+        if ai_result["source"] == "gemini":
+            with st.container(border=True):
+                st.markdown(ai_result["ai_text"])
+        else:
+            st.warning(ai_result["error"])
+
+
+def _render_history_page(active_resume, resume_text, cleaned_text, candidate_profile):
+    """Render parsed resume profile and saved ATS history."""
+    active_resume_id = active_resume["resume_id"]
+    analysis_history = get_ats_analyses_by_resume_id(active_resume_id)
+
+    profile_tab, history_tab = st.tabs(["👤 Parsed Profile", f"📜 ATS History ({len(analysis_history)})"])
+
+    with profile_tab:
+        p1, p2, p3 = st.columns(3)
+        with p1:
+            with st.container(border=True):
+                st.markdown("**Name**")
+                st.write(candidate_profile["name"] or "Not found")
+        with p2:
+            with st.container(border=True):
+                st.markdown("**Email**")
+                st.write(candidate_profile["email"] or "Not found")
+        with p3:
+            with st.container(border=True):
+                st.markdown("**Phone**")
+                st.write(candidate_profile["phone"] or "Not found")
+
+        edu_col, exp_col = st.columns(2)
+        with edu_col:
+            with st.container(border=True):
+                st.markdown("**Education**")
+                render_skill_chips(
+                    [deg.upper() for deg in candidate_profile["education"]],
+                    variant="neutral",
+                    empty_message="No education details detected.",
+                )
+        with exp_col:
+            with st.container(border=True):
+                st.markdown("**Experience Signals**")
+                render_skill_chips(
+                    candidate_profile["experience"],
+                    variant="neutral",
+                    empty_message="No explicit experience duration detected.",
                 )
 
-        ai_result = st.session_state.ai_rewrite_by_resume.get(active_resume_id)
-        if ai_result:
-            if ai_result["source"] == "gemini":
-                with st.container(border=True):
-                    st.markdown(ai_result["ai_text"])
+        with st.container(border=True):
+            st.markdown("**Skills by Category**")
+            if candidate_profile["skill_categories"]:
+                for category, skills_in_cat in candidate_profile["skill_categories"].items():
+                    st.markdown(f"**{category.title()}**")
+                    render_skill_chips(skills_in_cat, variant="neutral")
             else:
-                st.warning(ai_result["error"])
+                st.caption("No skills detected.")
 
-# ==============================================================================
-# TAB 3: PARSED PROFILE
-# ==============================================================================
-with tab_profile:
-    p1, p2, p3 = st.columns(3)
-    with p1:
-        with st.container(border=True):
-            st.markdown("**Name**")
-            st.write(active_name or "Not found")
-    with p2:
-        with st.container(border=True):
-            st.markdown("**Email**")
-            st.write(active_email or "Not found")
-    with p3:
-        with st.container(border=True):
-            st.markdown("**Phone**")
-            st.write(active_phone or "Not found")
+        with st.expander("View Raw & Cleaned Resume Text", expanded=False):
+            raw_tab, clean_tab = st.tabs(["Extracted Text", "Cleaned Text"])
+            with raw_tab:
+                st.text_area("Extracted Content", resume_text, height=260, label_visibility="collapsed")
+            with clean_tab:
+                st.text_area("Cleaned Content", cleaned_text, height=260, label_visibility="collapsed")
 
-    edu_col, exp_col = st.columns(2)
-    with edu_col:
-        with st.container(border=True):
-            st.markdown("**Education**")
-            render_skill_chips(
-                [deg.upper() for deg in active_education],
-                variant="neutral",
-                empty_message="No education details detected.",
-            )
-    with exp_col:
-        with st.container(border=True):
-            st.markdown("**Experience Signals**")
-            render_skill_chips(
-                active_experience,
-                variant="neutral",
-                empty_message="No explicit experience duration detected.",
-            )
-
-    with st.container(border=True):
-        st.markdown("**Skills by Category**")
-        if resume_skill_categories:
-            for category, skills_in_cat in resume_skill_categories.items():
-                st.markdown(f"**{category.title()}**")
-                render_skill_chips(skills_in_cat, variant="neutral")
+    with history_tab:
+        if analysis_history:
+            for analysis in analysis_history:
+                with st.container(border=True):
+                    h1, h2 = st.columns([1, 3])
+                    with h1:
+                        st.metric(f"Run #{analysis['analysis_id']}", f"{analysis['ats_score']}%")
+                        st.caption(f"Analyzed: {analysis['analysis_time']}")
+                    with h2:
+                        matched_list = (
+                            analysis["matched_skills"].split(", ")
+                            if analysis["matched_skills"]
+                            else []
+                        )
+                        missing_list = (
+                            analysis["missing_skills"].split(", ")
+                            if analysis["missing_skills"]
+                            else []
+                        )
+                        st.markdown("**Matched Skills**")
+                        render_skill_chips(matched_list, variant="matched", empty_message="None")
+                        st.markdown("**Missing Skills**")
+                        render_skill_chips(missing_list, variant="missing", empty_message="None")
         else:
-            st.caption("No skills detected.")
+            st.info("No ATS analyses saved for this resume yet. Run a check in **ATS Analyzer**.")
 
-    with st.expander("View Raw & Cleaned Resume Text", expanded=False):
-        raw_tab, clean_tab = st.tabs(["Extracted Text", "Cleaned Text"])
-        with raw_tab:
-            st.text_area("Extracted Content", active_resume_text, height=280, label_visibility="collapsed")
-        with clean_tab:
-            st.text_area("Cleaned Content", active_cleaned_text, height=280, label_visibility="collapsed")
 
-# ==============================================================================
-# TAB 4: ATS HISTORY
-# ==============================================================================
-with tab_history:
-    if analysis_history:
-        for analysis in analysis_history:
-            with st.container(border=True):
-                h1, h2 = st.columns([1, 3])
-                with h1:
-                    st.metric(f"Run #{analysis['analysis_id']}", f"{analysis['ats_score']}%")
-                    st.caption(f"Analyzed: {analysis['analysis_time']}")
-                with h2:
-                    matched_list = (
-                        analysis["matched_skills"].split(", ")
-                        if analysis["matched_skills"]
-                        else []
-                    )
-                    missing_list = (
-                        analysis["missing_skills"].split(", ")
-                        if analysis["missing_skills"]
-                        else []
-                    )
-                    st.markdown("**Matched Skills**")
-                    render_skill_chips(matched_list, variant="matched", empty_message="None")
-                    st.markdown("**Missing Skills**")
-                    render_skill_chips(missing_list, variant="missing", empty_message="None")
+# --- Top Website Navigation Bar ---
+current_user = get_current_user()
+gemini_api_key = get_gemini_api_key()
+use_ai = True
+
+active_nav = st.session_state.get("nav_page", "home")
+render_navbar(
+    active_page=active_nav,
+    user=current_user,
+    on_navigate=_navigate,
+    on_logout=lambda: (clear_user_session(redirect_page="home"), st.rerun()),
+)
+
+def _render_ats_preview():
+    """Show the real ATS Analyzer UI for logged-out visitors; pop up login on action."""
+    with st.container(key="resume_toolbar"):
+        cols = st.columns([1.2, 4.4, 1.6], vertical_alignment="center")
+        with cols[0]:
+            st.markdown("**Active Resume**")
+        with cols[1]:
+            st.caption("Upload your PDF resume to analyze it (sign in when you click Analyze).")
+        with cols[2]:
+            if st.button("Upload PDF", use_container_width=True, key="preview_upload_btn"):
+                _prompt_login("Please log in or create an account to upload your resume.", "ats")
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Readiness Score", "—/100")
+    k2.metric("Detected Skills", "—")
+    k3.metric("Education Signals", "—")
+    k4.metric("Saved ATS Runs", "—")
+
+    st.markdown("<div style='height:0.5rem'></div>", unsafe_allow_html=True)
+
+    ats_mode = st.radio(
+        "Evaluation Mode",
+        options=[
+            "With Job Description",
+            "Auto-ATS (Without Job Description)",
+        ],
+        horizontal=True,
+        key="preview_ats_mode",
+    )
+
+    if ats_mode == "Auto-ATS (Without Job Description)":
+        st.caption(
+            "Automatically evaluates your resume readiness and matches your summary "
+            "and skills against benchmark job roles."
+        )
+        if st.button("Run Auto-ATS Evaluation", type="primary", key="preview_auto_ats_btn"):
+            _prompt_login("Please log in or create an account to run Auto-ATS evaluation.", "ats")
     else:
-        st.info("No ATS analyses saved for this resume yet. Run a check in the **ATS Matcher** tab.")
+        st.text_area(
+            "Paste Job Description",
+            height=200,
+            placeholder=(
+                "Example: We are looking for a Data Scientist with Python, SQL, "
+                "Pandas, Scikit-learn, and Machine Learning experience..."
+            ),
+            key="preview_jd_input",
+        )
+        if st.button(
+            "Analyze Resume Against Job Description",
+            type="primary",
+            key="preview_analyze_btn",
+        ):
+            _prompt_login("Please log in or create an account to analyze your resume.", "ats")
+
+
+def _render_coach_preview():
+    """Show the real Resume Coach UI for logged-out visitors; pop up login on action."""
+    render_hero(
+        "Resume Coach & Improvement Plan",
+        "Audit resume structure, quantify impact, fix weak phrasing, and get AI-assisted bullet rewrites.",
+        badge_text="Readiness Audit • Prioritized Edits • Gemini AI Coach",
+    )
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Readiness Score", "—/100")
+    c2.metric("Word Count", "—")
+    c3.metric("Quantified Metrics", "—")
+    c4.metric("Action Verbs", "—")
+
+    sec1, sec2 = st.columns(2)
+    with sec1:
+        with st.container(border=True):
+            st.markdown("**Checks Standard Sections**")
+            render_skill_chips(["Summary", "Skills", "Experience", "Projects", "Education"], variant="matched")
+    with sec2:
+        with st.container(border=True):
+            st.markdown("**Flags Common Weak Spots**")
+            render_skill_chips(["Missing Metrics", "Weak Verbs", "Skill Gaps"], variant="missing")
+
+    st.markdown("#### Prioritized Changes to Make")
+    if st.button("Analyze & Generate Improvement Plan", type="primary", key="preview_coach_btn"):
+        _prompt_login("Please log in or create an account to audit and improve your resume.", "coach")
+
+    st.divider()
+    st.markdown("#### Gemini AI Rewrite Coach")
+    if st.button("Generate AI Rewrite Suggestions", type="secondary", key="preview_ai_rewrite_btn"):
+        _prompt_login("Please log in or create an account to generate AI rewrite suggestions.", "coach")
+
+
+def _render_history_preview():
+    """Show a clean Profile & History preview for logged-out visitors."""
+    profile_tab, history_tab = st.tabs(["👤 Parsed Profile", "📜 ATS History"])
+    with profile_tab:
+        with st.container(border=True):
+            st.markdown("**Your Saved Resume Profile**")
+            st.write("View extracted contact details, categorized skills, education, experience, and raw parsed text after signing in.")
+            if st.button("Log In to View Profile", type="primary", key="preview_profile_login_btn"):
+                _prompt_login("Please log in to view your saved resume profile.", "history")
+    with history_tab:
+        with st.container(border=True):
+            st.markdown("**Saved ATS Analysis History**")
+            st.write("Track every ATS run, matched skills, and missing skills over time in your private account.")
+            if st.button("Log In to View History", type="primary", key="preview_history_login_btn"):
+                _prompt_login("Please log in to view your ATS analysis history.", "history")
+
+
+# --- Route Page ---
+if active_nav == "home":
+    _render_home(current_user)
+elif active_nav in ("login", "signup"):
+    if current_user:
+        _navigate("ats")
+    else:
+        render_auth_page(default_tab=active_nav)
+elif not current_user:
+    if active_nav == "ats":
+        _render_ats_preview()
+    elif active_nav == "coach":
+        _render_coach_preview()
+    elif active_nav == "interview":
+        render_interview_prep_preview(
+            on_require_login=lambda msg: _prompt_login(msg, "interview")
+        )
+    elif active_nav == "history":
+        _render_history_preview()
+    else:
+        _render_home(None)
+else:
+    user_id = current_user["user_id"]
+    stored_resumes, active_resume, resume_text, cleaned_text, candidate_profile = _load_active_context(user_id)
+    _render_resume_toolbar(stored_resumes, user_id)
+
+    if not active_resume:
+        _render_upload_prompt()
+    elif not resume_text or not resume_text.strip():
+        st.error("No readable text found in this PDF. It may be scanned or missing from disk.")
+    elif active_nav == "ats":
+        _render_ats_page(active_resume, resume_text, candidate_profile)
+    elif active_nav == "coach":
+        _render_coach_page(active_resume, resume_text, candidate_profile, use_ai, gemini_api_key)
+    elif active_nav == "interview":
+        render_interview_prep_view(
+            resume_id=active_resume["resume_id"],
+            resume_filename=active_resume["original_filename"],
+            resume_text=resume_text,
+            candidate_profile=candidate_profile,
+            use_ai_prep=use_ai,
+            gemini_api_key=gemini_api_key,
+        )
+    elif active_nav == "history":
+        _render_history_page(active_resume, resume_text, cleaned_text, candidate_profile)
+
+render_footer()

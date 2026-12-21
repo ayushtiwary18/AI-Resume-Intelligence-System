@@ -60,6 +60,49 @@ def _is_retryable_gemini_error(error):
     return any(marker in msg for marker in retryable_markers)
 
 
+def _format_gemini_error(error, fallback_message):
+    """Turn raw SDK/network exceptions into clean, actionable user messages."""
+    msg = str(error).lower()
+    if any(
+        token in msg
+        for token in (
+            "getaddrinfo",
+            "connection",
+            "connecterror",
+            "timeout",
+            "timed out",
+            "network",
+            "unreachable",
+            "name or service not known",
+        )
+    ):
+        return f"No internet connection or unable to reach Gemini. Please check your connection and try again. {fallback_message}"
+    if any(
+        token in msg
+        for token in (
+            "503",
+            "429",
+            "unavailable",
+            "high demand",
+            "resource_exhausted",
+            "overloaded",
+        )
+    ):
+        return f"Gemini is currently experiencing high demand. Please try again in a moment. {fallback_message}"
+    if any(
+        token in msg
+        for token in (
+            "401",
+            "403",
+            "api_key_invalid",
+            "api key not valid",
+            "permission_denied",
+        )
+    ):
+        return f"Your Gemini API key appears invalid or unauthorized. Please check GEMINI_API_KEY in .env. {fallback_message}"
+    return f"Gemini request failed ({error}). {fallback_message}"
+
+
 def generate_gemini_text(
     prompt,
     api_key=None,
@@ -139,27 +182,63 @@ def generate_gemini_text(
     return {
         "source": "deterministic",
         "ai_text": None,
-        "error": f"Gemini request failed ({last_error}). {fallback_message}",
+        "error": _format_gemini_error(last_error, fallback_message),
     }
 
 
-def render_gemini_sidebar(
-    toggle_label,
-    toggle_key,
-    help_text,
-    section_title="AI Settings",
-):
-    """
-    Render compact, collapsed Gemini API settings in the Streamlit sidebar
-    so the workspace stays clean while keeping the key synced across pages.
-    """
+def init_gemini_settings(toggle_key="enable_gemini_ai"):
+    """Initialize Gemini API key from .env/environment; AI features stay enabled automatically."""
     import streamlit as st
 
-    if "gemini_api_key" not in st.session_state:
+    if "gemini_api_key" not in st.session_state or not (st.session_state["gemini_api_key"] or "").strip():
         st.session_state["gemini_api_key"] = get_gemini_api_key()
 
-    current_key = (st.session_state["gemini_api_key"] or "").strip()
-    has_key = bool(current_key and current_key != "your_gemini_api_key_here")
+    return True, st.session_state["gemini_api_key"]
+
+
+def render_gemini_settings_controls(
+    toggle_label=None,
+    toggle_key="enable_gemini_ai",
+    help_text=None,
+):
+    """Render compact Gemini API key controls (no manual enable toggle required)."""
+    import streamlit as st
+
+    init_gemini_settings(toggle_key=toggle_key)
+
+    st.markdown("**AI Settings (Gemini)**")
+    st.caption("AI features are enabled automatically when internet and API key are available.")
+    api_key = st.text_input(
+        "Gemini API Key",
+        key="gemini_api_key",
+        type="password",
+        placeholder="AQ... or AIza...",
+        help="Loaded automatically from .env when configured.",
+    )
+    if st.button("Test Gemini Key", key=f"test_gemini_{toggle_key}", use_container_width=True):
+        check = generate_gemini_text("Reply with exactly: OK", api_key=api_key)
+        if check["source"] == "gemini":
+            st.success("Gemini API connected!")
+        else:
+            st.error(check["error"])
+    st.caption(
+        "Free key at [Google AI Studio](https://aistudio.google.com/apikey) "
+        "or set `GEMINI_API_KEY` in `.env`."
+    )
+    return True, api_key
+
+
+def render_gemini_sidebar(
+    toggle_label=None,
+    toggle_key="enable_gemini_ai",
+    help_text=None,
+    section_title="AI Settings",
+):
+    """Render compact, collapsed Gemini API key settings in the sidebar."""
+    import streamlit as st
+
+    _, current_key = init_gemini_settings(toggle_key=toggle_key)
+    has_key = bool((current_key or "").strip() and current_key.strip() != "your_gemini_api_key_here")
     expander_label = (
         f"⚙️ {section_title} · Connected"
         if has_key
@@ -168,34 +247,4 @@ def render_gemini_sidebar(
 
     with st.sidebar:
         with st.expander(expander_label, expanded=False):
-            enabled = st.checkbox(
-                toggle_label,
-                value=has_key,
-                key=toggle_key,
-                help=help_text,
-            )
-
-            api_key = st.text_input(
-                "Gemini API Key",
-                key="gemini_api_key",
-                type="password",
-                placeholder="AQ... or AIza...",
-                help="Loaded from .env automatically when configured.",
-            )
-
-            if st.button("Test Gemini Key", key=f"test_gemini_{toggle_key}", use_container_width=True):
-                check = generate_gemini_text(
-                    "Reply with exactly: OK",
-                    api_key=api_key,
-                )
-                if check["source"] == "gemini":
-                    st.success("Gemini API connected!")
-                else:
-                    st.error(check["error"])
-
-            st.caption(
-                "Get a free key at [Google AI Studio](https://aistudio.google.com/apikey) "
-                "or set `GEMINI_API_KEY` in `.env`."
-            )
-
-    return enabled, api_key
+            return render_gemini_settings_controls(toggle_key=toggle_key)
