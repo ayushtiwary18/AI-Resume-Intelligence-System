@@ -4,6 +4,52 @@ import streamlit as st
 
 CUSTOM_CSS = """
 <style>
+    /* Shared Animation Keyframes */
+    @keyframes fadeSlideUp {
+        from {
+            opacity: 0;
+            transform: translateY(14px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    @keyframes fadeSlideDown {
+        from {
+            opacity: 0;
+            transform: translateY(-10px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    @keyframes gradientShift {
+        0% {
+            background-position: 0% 50%;
+        }
+        50% {
+            background-position: 100% 50%;
+        }
+        100% {
+            background-position: 0% 50%;
+        }
+    }
+
+    @keyframes chipPop {
+        from {
+            opacity: 0;
+            transform: scale(0.92);
+        }
+        to {
+            opacity: 1;
+            transform: scale(1);
+        }
+    }
+
     /* Hide default Streamlit sidebar & header chrome for a true website layout */
     [data-testid="stSidebar"],
     [data-testid="collapsedControl"],
@@ -31,6 +77,7 @@ CUSTOM_CSS = """
         padding: 0.55rem 1rem;
         margin-bottom: 1.25rem;
         box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+        animation: fadeSlideDown 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
     }
 
     .st-key-top_navbar [data-testid="stHorizontalBlock"] {
@@ -43,6 +90,15 @@ CUSTOM_CSS = """
         font-size: 0.9rem;
         padding: 0.42rem 0.78rem;
         white-space: nowrap;
+        transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+    }
+
+    .st-key-top_navbar .stButton button:hover {
+        transform: translateY(-1px);
+    }
+
+    .st-key-top_navbar .stButton button:active {
+        transform: scale(0.97);
     }
 
     .st-key-top_navbar [data-testid="stPopover"] button {
@@ -78,6 +134,12 @@ CUSTOM_CSS = """
         color: #FFFFFF;
         font-size: 0.85rem;
         font-weight: 800;
+        transition: transform 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .nav-brand:hover .nav-brand-dot {
+        transform: rotate(-6deg) scale(1.08);
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
     }
 
     .nav-brand-accent {
@@ -100,11 +162,13 @@ CUSTOM_CSS = """
 
     .hero-card {
         background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 48%, #2563EB 100%);
+        background-size: 200% 200%;
         color: #FFFFFF;
         padding: 2rem 2.1rem;
         border-radius: 16px;
         margin-bottom: 1.4rem;
         box-shadow: 0 12px 30px rgba(30, 58, 138, 0.18);
+        animation: fadeSlideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) both, gradientShift 10s ease infinite;
     }
 
     .hero-title {
@@ -142,11 +206,25 @@ CUSTOM_CSS = """
         padding: 1.25rem 1.3rem;
         height: 100%;
         box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+        animation: fadeSlideUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+        transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease, border-color 0.25s ease;
+    }
+
+    .feature-card:hover {
+        transform: translateY(-5px);
+        border-color: #93C5FD;
+        box-shadow: 0 14px 28px rgba(37, 99, 235, 0.12);
     }
 
     .feature-icon {
+        display: inline-block;
         font-size: 1.35rem;
         margin-bottom: 0.45rem;
+        transition: transform 0.25s ease;
+    }
+
+    .feature-card:hover .feature-icon {
+        transform: scale(1.16) rotate(-4deg);
     }
 
     .feature-title {
@@ -209,6 +287,13 @@ CUSTOM_CSS = """
         font-size: 0.82rem;
         font-weight: 500;
         line-height: 1.3;
+        animation: chipPop 0.3s ease both;
+        transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .chip:hover {
+        transform: translateY(-2px) scale(1.03);
+        box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08);
     }
 
     .chip-neutral {
@@ -236,6 +321,13 @@ CUSTOM_CSS = """
         border-radius: 10px;
         padding: 0.9rem 1.1rem;
         margin-bottom: 0.75rem;
+        animation: fadeSlideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .suggestion-card:hover {
+        transform: translateX(4px);
+        box-shadow: 0 8px 20px rgba(15, 23, 42, 0.07);
     }
 
     .priority-high {
@@ -318,6 +410,34 @@ CUSTOM_CSS = """
         border-radius: 12px;
         padding: 0.85rem 1rem;
         box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+        animation: fadeSlideUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+        transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+    }
+
+    div[data-testid="stMetric"]:hover {
+        transform: translateY(-3px);
+        border-color: #CBD5E1;
+        box-shadow: 0 10px 20px rgba(15, 23, 42, 0.06);
+    }
+
+    .st-key-resume_toolbar {
+        animation: fadeSlideUp 0.4s ease both;
+    }
+
+    .stButton button {
+        transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .stButton button:hover {
+        transform: translateY(-1px);
+    }
+
+    .stButton button:active {
+        transform: scale(0.98);
+    }
+
+    [data-testid="stProgress"] > div > div > div {
+        transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
     .stTabs [data-baseweb="tab-list"] {
@@ -329,6 +449,15 @@ CUSTOM_CSS = """
         padding: 0.55rem 1rem;
         border-radius: 8px 8px 0 0;
         font-weight: 500;
+        transition: color 0.18s ease, background-color 0.18s ease;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+            animation-duration: 0.01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 0.01ms !important;
+        }
     }
 </style>
 """
