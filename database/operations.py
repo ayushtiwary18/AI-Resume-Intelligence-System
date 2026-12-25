@@ -172,7 +172,7 @@ def get_ats_analyses_by_resume_id(resume_id, database_name=None):
                 analysis_time
             FROM ats_analysis
             WHERE resume_id = ?
-            ORDER BY analysis_time DESC
+            ORDER BY analysis_time DESC, analysis_id DESC
             """,
             (resume_id,),
         )

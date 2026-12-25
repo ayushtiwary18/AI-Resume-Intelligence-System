@@ -368,15 +368,48 @@ def _render_ats_page(active_resume, resume_text, candidate_profile):
 
         if st.button("Run Auto-ATS Evaluation", type="primary"):
             with st.spinner("Matching resume against benchmark roles..."):
-                st.session_state.auto_results_by_resume[active_resume_id] = (
-                    evaluate_resume_without_jd(
-                        resume_text=resume_text,
-                        candidate_profile=candidate_profile,
-                    )
+                auto_result = evaluate_resume_without_jd(
+                    resume_text=resume_text,
+                    candidate_profile=candidate_profile,
                 )
+                best_match = auto_result["best_match"]
+                if best_match:
+                    auto_jd_label = (
+                        f"[Auto-ATS] Best-Fit Role: {best_match['title']}\n\n"
+                        f"{best_match['description']}"
+                    )
+                    auto_matched = best_match["matched_skills"]
+                    auto_missing = best_match["missing_skills"]
+                else:
+                    auto_jd_label = "[Auto-ATS] General Resume Readiness"
+                    auto_matched = []
+                    auto_missing = []
+
+                existing_auto = get_existing_ats_analysis(
+                    active_resume_id,
+                    auto_jd_label,
+                )
+                auto_score = auto_result["overall_auto_ats_score"]
+                if existing_auto and existing_auto["ats_score"] == auto_score:
+                    auto_status = ("info", "Auto-ATS analysis is already saved in your account history.")
+                else:
+                    save_ats_analysis(
+                        active_resume_id,
+                        auto_jd_label,
+                        auto_score,
+                        auto_matched,
+                        auto_missing,
+                    )
+                    auto_status = ("success", "Auto-ATS analysis saved to your account history.")
+
+                auto_result["status_msg"] = auto_status
+                st.session_state.auto_results_by_resume[active_resume_id] = auto_result
 
         auto_result = st.session_state.auto_results_by_resume.get(active_resume_id)
         if auto_result:
+            if auto_result.get("status_msg"):
+                kind, msg = auto_result["status_msg"]
+                getattr(st, kind)(msg)
             best_match = auto_result["best_match"]
             a1, a2, a3, a4 = st.columns(4)
             a1.metric("Auto-ATS Overall", f"{auto_result['overall_auto_ats_score']}%")
@@ -737,6 +770,12 @@ def _render_history_page(active_resume, resume_text, cleaned_text, candidate_pro
                     h1, h2 = st.columns([1, 3])
                     with h1:
                         st.metric(f"Run #{analysis['analysis_id']}", f"{analysis['ats_score']}%")
+                        jd_text = analysis["job_description"] or ""
+                        if jd_text.startswith("[Auto-ATS]"):
+                            first_line = jd_text.splitlines()[0].replace("[Auto-ATS] ", "", 1).strip()
+                            st.caption(f"Mode: Auto-ATS · {first_line}")
+                        else:
+                            st.caption("Mode: With Job Description")
                         st.caption(f"Analyzed: {analysis['analysis_time']}")
                     with h2:
                         matched_list = (
